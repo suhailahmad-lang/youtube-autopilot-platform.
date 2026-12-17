@@ -1,4 +1,6 @@
 from typing import Annotated, Literal
+import hashlib
+import json
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -13,7 +15,19 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
 from app.config import get_settings
-from app.db.models import AuditEvent, Channel, ChannelProfile, ContentPlanRecord, ProductionJobRecord, ScriptDraftRecord
+from app.db.models import (
+    AuditEvent,
+    CandidateState,
+    Channel,
+    ChannelProfile,
+    ContentPlanRecord,
+    ProductionJobRecord,
+    PublishJobRecord,
+    PublishJobState,
+    ReleaseApprovalRecord,
+    ScriptDraftRecord,
+    VideoCandidateRecord,
+)
 from app.db.session import get_db_session
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
 from app.workflows.script_generation import ScriptGenerationError, generate_video_script
@@ -456,6 +470,7 @@ class ProductionJobListItem(BaseModel):
     media_available: bool
     error_message: str | None
     created_at: str
+    publish_job_id: UUID | None = None
 
 
 @router.get("/{channel_id}/production-jobs", response_model=list[ProductionJobListItem])
@@ -542,7 +557,7 @@ def review_production_video(
     user: CurrentUser,
     db: Annotated[Session, Depends(get_db_session)],
 ) -> ProductionJobListItem:
-    """Record final video review. Approval is not a publishing instruction."""
+    """Record final video review; explicit approval creates an integrity-bound publish job."""
     _channel_or_404(db, channel_id, user.id)
     job = db.scalar(
         select(ProductionJobRecord).where(
@@ -555,17 +570,99 @@ def review_production_video(
         raise HTTPException(status_code=404, detail="Production job not found")
     if job.status != "awaiting_video_review":
         raise HTTPException(status_code=409, detail="Only videos awaiting review can be reviewed")
-    next_status = {
-        "approved": "video_approved",
-        "changes_requested": "render_ready",
-        "rejected": "failed",
-    }[payload.decision]
-    if payload.decision == "changes_requested":
-        job.error_message = payload.note or "Changes requested during final video review"
-    elif payload.decision == "rejected":
-        job.error_message = payload.note or "Video rejected during final review"
-    else:
+
+    publish_job = None
+    if payload.decision == "approved":
+        if not job.output_media_object_key:
+            raise HTTPException(status_code=409, detail="Rendered video is missing")
+        from app.media_api import _safe_media_path
+
+        try:
+            media_path = _safe_media_path(job.output_media_object_key)
+        except HTTPException:
+            raise
+        media_digest = hashlib.sha256()
+        with media_path.open("rb") as media_file:
+            for chunk in iter(lambda: media_file.read(8 * 1024 * 1024), b""):
+                media_digest.update(chunk)
+        media_sha256 = media_digest.hexdigest()
+
+        snapshot = job.script_snapshot_json or {}
+        seo = snapshot.get("seo") if isinstance(snapshot.get("seo"), dict) else {}
+        title = str(seo.get("seo_title") or snapshot.get("title") or "").strip()[:100]
+        if not title:
+            raise HTTPException(status_code=409, detail="Approved script has no valid YouTube title")
+        description = str(seo.get("seo_description") or snapshot.get("description") or "").strip()[:5000]
+        video_format = snapshot.get("video_format") or snapshot.get("format") or "short"
+        if video_format not in {"short", "long_form"}:
+            raise HTTPException(status_code=409, detail="Approved script has an unsupported video format")
+        raw_tags = seo.get("tags") or snapshot.get("tags") or []
+        if not isinstance(raw_tags, list) or not all(isinstance(tag, str) for tag in raw_tags):
+            raise HTTPException(status_code=409, detail="Approved script contains invalid YouTube tags")
+        metadata_json = {
+            "media_sha256": media_sha256,
+            "tags": raw_tags[:500],
+            "privacy_status": "private",
+            "category_id": "22",
+        }
+        canonical = json.dumps(
+            {
+                "video_format": video_format,
+                "title": title,
+                "description": description,
+                "media_object_key": job.output_media_object_key,
+                "metadata_json": metadata_json,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        content_sha256 = hashlib.sha256(canonical).hexdigest()
+        candidate = VideoCandidateRecord(
+            channel_id=channel_id,
+            candidate_key=f"production-{job.id}",
+            version=1,
+            video_format=video_format,
+            state=CandidateState.APPROVED,
+            title=title,
+            description=description,
+            media_object_key=job.output_media_object_key,
+            metadata_json=metadata_json,
+            content_sha256=content_sha256,
+        )
+        db.add(candidate)
+        db.flush()
+        db.add(ReleaseApprovalRecord(
+            candidate_id=candidate.id,
+            candidate_version=candidate.version,
+            content_sha256=candidate.content_sha256,
+            reviewer_owner_id=user.id,
+            decision="approved",
+            note=payload.note,
+        ))
+        idempotency_key = hashlib.sha256(
+            f"{candidate.id}:{candidate.version}:{candidate.content_sha256}".encode("utf-8")
+        ).hexdigest()
+        publish_job = PublishJobRecord(
+            owner_id=user.id,
+            channel_id=channel_id,
+            candidate_id=candidate.id,
+            candidate_version=candidate.version,
+            content_sha256=candidate.content_sha256,
+            idempotency_key=idempotency_key,
+            state=PublishJobState.QUEUED,
+        )
+        db.add(publish_job)
+        db.flush()
+        next_status = "video_approved"
         job.error_message = None
+    elif payload.decision == "changes_requested":
+        next_status = "render_ready"
+        job.error_message = payload.note or "Changes requested during final video review"
+    else:
+        next_status = "failed"
+        job.error_message = payload.note or "Video rejected during final review"
+
     job.status = next_status
     db.add(AuditEvent(
         owner_id=user.id,
@@ -574,15 +671,26 @@ def review_production_video(
         action=f"production_video.{payload.decision}",
         resource_type="production_job",
         resource_id=str(job.id),
-        details_json={"note": payload.note, "status": next_status},
+        details_json={
+            "note": payload.note,
+            "status": next_status,
+            "candidate_id": str(candidate.id) if payload.decision == "approved" else None,
+            "publish_job_id": str(publish_job.id) if publish_job else None,
+            "media_sha256": media_sha256 if payload.decision == "approved" else None,
+        },
     ))
     db.commit()
     db.refresh(job)
     return ProductionJobListItem(
-        id=job.id, script_draft_id=job.script_draft_id, channel_id=job.channel_id,
-        status=job.status, script_snapshot=job.script_snapshot_json,
+        id=job.id,
+        script_draft_id=job.script_draft_id,
+        channel_id=job.channel_id,
+        status=job.status,
+        script_snapshot=job.script_snapshot_json,
         media_available=bool(job.output_media_object_key),
-        error_message=job.error_message, created_at=job.created_at.isoformat(),
+        error_message=job.error_message,
+        created_at=job.created_at.isoformat(),
+        publish_job_id=publish_job.id if publish_job else None,
     )
 
 
