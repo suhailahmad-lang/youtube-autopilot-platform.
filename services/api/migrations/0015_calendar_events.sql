@@ -25,4 +25,4 @@ CREATE POLICY calendar_events_owner_policy ON calendar_events
   USING (owner_id = nullif(current_setting('app.owner_id', true), '')::uuid)
   WITH CHECK (owner_id = nullif(current_setting('app.owner_id', true), '')::uuid);
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON calendar_events TO youtube_api;
+GRANT SELECT, INSERT, UPDATE ON calendar_events TO youtube_api;
