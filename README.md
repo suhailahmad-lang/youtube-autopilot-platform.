@@ -56,7 +56,7 @@ The web build is checked by `.github/workflows/web.yml`. The manifest enables br
 4. Run `uvicorn app.main:app --reload --app-dir services/api`.
 5. Run tests with `pytest`.
 
-Do not expose the development server to the public internet. Production deployments require TLS, managed secrets, a persistent database, object storage, backups, monitoring, and an explicit release process.
+Do not expose the development server to the public internet. Production Compose includes Caddy automatic HTTPS for `APP_DOMAIN` and `API_DOMAIN`. Point both DNS records at the server and expose ports 80/443 before launch. Production also requires managed secrets, a persistent database, object storage, backups, monitoring, and an explicit release process.
 
 ## Authentication foundation
 
