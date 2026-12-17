@@ -7,13 +7,14 @@ import shutil
 import subprocess
 import tempfile
 import time
+import threading
 from datetime import datetime, timedelta, timezone
 
 import httpx
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 
 from app.config import get_settings
 from app.db.models import AuditEvent, ProductionJobRecord
@@ -232,6 +233,30 @@ def validate_render_metadata(metadata: dict, video_format: str, require_audio: b
         raise RuntimeError("Rendered output is missing its narration audio stream")
 
 
+def _render_lease_heartbeat(job_id, owner_id, lease_token, stop: threading.Event) -> None:
+    """Refresh a render lease while provider calls and FFmpeg are running."""
+    while not stop.wait(60):
+        try:
+            with _session_factory() as db:
+                result = db.execute(
+                    update(ProductionJobRecord)
+                    .where(
+                        ProductionJobRecord.id == job_id,
+                        ProductionJobRecord.owner_id == owner_id,
+                        ProductionJobRecord.status == "rendering",
+                        ProductionJobRecord.render_lease_token == lease_token,
+                    )
+                    .values(updated_at=datetime.now(timezone.utc))
+                )
+                db.commit()
+            if result.rowcount != 1:
+                logger.error("Render lease lost: job=%s", job_id)
+                return
+        except Exception:
+            logger.exception("Could not renew render lease: job=%s", job_id)
+            return
+
+
 def process_one_job() -> bool:
     settings = get_settings()
     with _session_factory() as db:
@@ -245,110 +270,127 @@ def process_one_job() -> bool:
             return False
         job_id, owner_id, channel_id = claimed["id"], claimed["owner_id"], claimed["channel_id"]
         render_attempt_count = int(claimed["render_attempt_count"])
+        lease_token = claimed["render_lease_token"]
         _set_owner_context(db, owner_id)
         snapshot = dict(claimed["script_snapshot_json"] or {})
         db.commit()
 
-    object_name = f"{uuid4().hex}.mp4"
-    object_key = f"{channel_id}/renders/{object_name}"
-    output = Path(settings.media_storage_root) / object_key
+    heartbeat_stop = threading.Event()
+    heartbeat = threading.Thread(
+        target=_render_lease_heartbeat,
+        args=(job_id, owner_id, lease_token, heartbeat_stop),
+        name=f"render-lease-{job_id}",
+        daemon=True,
+    )
+    heartbeat.start()
     try:
-        if not all((settings.tts_provider_base_url, settings.tts_provider_model, settings.tts_provider_voice)) or not settings.tts_provider_api_key or not settings.tts_provider_api_key.get_secret_value().strip():
-            raise RuntimeError("TTS provider is not configured; set TTS_PROVIDER_BASE_URL, TTS_PROVIDER_API_KEY, TTS_PROVIDER_MODEL and TTS_PROVIDER_VOICE")
-        if not all((settings.visual_provider_base_url, settings.visual_provider_model)) or not settings.visual_provider_api_key or not settings.visual_provider_api_key.get_secret_value().strip():
-            raise RuntimeError("Visual provider is not configured; set VISUAL_PROVIDER_BASE_URL, VISUAL_PROVIDER_API_KEY and VISUAL_PROVIDER_MODEL")
-        narration = snapshot.get("narration")
-        if not isinstance(narration, str) or not narration.strip():
-            narration = " ".join(_scene_texts(snapshot))
-        scene_prompts = [
-            scene.get("visual_direction")
-            for scene in snapshot.get("scenes", [])
-            if isinstance(scene, dict) and isinstance(scene.get("visual_direction"), str) and scene["visual_direction"].strip()
-        ]
-        if not scene_prompts:
-            raise RuntimeError("Approved script contains no scene visual directions")
-        with tempfile.TemporaryDirectory(prefix="yt-assets-") as asset_dir:
-            asset_root = Path(asset_dir)
-            narration_file = asset_root / "narration.mp3"
-            scene_images = [asset_root / f"scene-{index:03d}.png" for index in range(len(scene_prompts))]
-            with httpx.Client() as client:
-                generate_narration_audio(
-                    client=client, base_url=settings.tts_provider_base_url,
-                    api_key=settings.tts_provider_api_key.get_secret_value(),
-                    model=settings.tts_provider_model, voice=settings.tts_provider_voice,
-                    text=narration, destination=narration_file,
-                )
-                for prompt, image_path in zip(scene_prompts, scene_images, strict=True):
-                    generate_scene_image(
-                        client=client, base_url=settings.visual_provider_base_url,
-                        api_key=settings.visual_provider_api_key.get_secret_value(),
-                        model=settings.visual_provider_model, prompt=prompt,
-                        destination=image_path,
+        object_name = f"{uuid4().hex}.mp4"
+        object_key = f"{channel_id}/renders/{object_name}"
+        output = Path(settings.media_storage_root) / object_key
+        try:
+            if not all((settings.tts_provider_base_url, settings.tts_provider_model, settings.tts_provider_voice)) or not settings.tts_provider_api_key or not settings.tts_provider_api_key.get_secret_value().strip():
+                raise RuntimeError("TTS provider is not configured; set TTS_PROVIDER_BASE_URL, TTS_PROVIDER_API_KEY, TTS_PROVIDER_MODEL and TTS_PROVIDER_VOICE")
+            if not all((settings.visual_provider_base_url, settings.visual_provider_model)) or not settings.visual_provider_api_key or not settings.visual_provider_api_key.get_secret_value().strip():
+                raise RuntimeError("Visual provider is not configured; set VISUAL_PROVIDER_BASE_URL, VISUAL_PROVIDER_API_KEY and VISUAL_PROVIDER_MODEL")
+            narration = snapshot.get("narration")
+            if not isinstance(narration, str) or not narration.strip():
+                narration = " ".join(_scene_texts(snapshot))
+            scene_prompts = [
+                scene.get("visual_direction")
+                for scene in snapshot.get("scenes", [])
+                if isinstance(scene, dict) and isinstance(scene.get("visual_direction"), str) and scene["visual_direction"].strip()
+            ]
+            if not scene_prompts:
+                raise RuntimeError("Approved script contains no scene visual directions")
+            with tempfile.TemporaryDirectory(prefix="yt-assets-") as asset_dir:
+                asset_root = Path(asset_dir)
+                narration_file = asset_root / "narration.mp3"
+                scene_images = [asset_root / f"scene-{index:03d}.png" for index in range(len(scene_prompts))]
+                with httpx.Client() as client:
+                    generate_narration_audio(
+                        client=client, base_url=settings.tts_provider_base_url,
+                        api_key=settings.tts_provider_api_key.get_secret_value(),
+                        model=settings.tts_provider_model, voice=settings.tts_provider_voice,
+                        text=narration, destination=narration_file,
                     )
-            render_storyboard(
-                snapshot, output,
-                str(snapshot.get("video_format") or snapshot.get("format") or "short"),
-                narration_audio=narration_file, scene_images=scene_images,
-            )
-        with _session_factory() as db:
-            _set_owner_context(db, owner_id)
-            current = db.scalar(
-                select(ProductionJobRecord).where(
-                    ProductionJobRecord.id == job_id,
-                    ProductionJobRecord.owner_id == owner_id,
-                    ProductionJobRecord.status == "rendering",
-                ).with_for_update()
-            )
-            if current is None:
-                output.unlink(missing_ok=True)
-                return True
-            current.status = "render_ready"
-            current.output_media_object_key = object_key
-            current.error_message = None
-            db.add(AuditEvent(
-                owner_id=owner_id, channel_id=channel_id,
-                actor_id=f"render-worker:{os.getenv('WORKER_ID', 'local')}",
-                action="production_render.completed",
-                resource_type="production_job", resource_id=str(job_id),
-                details_json={"output_bytes": output.stat().st_size, "format": "h264-mp4"},
-            ))
-            db.commit()
-        logger.info("Rendered production job %s", job_id)
-    except Exception as exc:
-        output.unlink(missing_ok=True)
-        output.with_suffix(".mp3").unlink(missing_ok=True)
-        with _session_factory() as db:
-            _set_owner_context(db, owner_id)
-            current = db.scalar(
-                select(ProductionJobRecord).where(
-                    ProductionJobRecord.id == job_id,
-                    ProductionJobRecord.owner_id == owner_id,
-                    ProductionJobRecord.status == "rendering",
-                ).with_for_update()
-            )
-            if current is not None:
-                current.error_message = f"{type(exc).__name__}: {exc}"[:2000]
-                retryable = render_attempt_count < MAX_RENDER_ATTEMPTS
-                current.status = "queued" if retryable else "failed"
-                current.retry_after = (
-                    datetime.now(timezone.utc) + timedelta(seconds=render_retry_delay_seconds(render_attempt_count))
-                    if retryable else None
+                    for prompt, image_path in zip(scene_prompts, scene_images, strict=True):
+                        generate_scene_image(
+                            client=client, base_url=settings.visual_provider_base_url,
+                            api_key=settings.visual_provider_api_key.get_secret_value(),
+                            model=settings.visual_provider_model, prompt=prompt,
+                            destination=image_path,
+                        )
+                render_storyboard(
+                    snapshot, output,
+                    str(snapshot.get("video_format") or snapshot.get("format") or "short"),
+                    narration_audio=narration_file, scene_images=scene_images,
                 )
+            with _session_factory() as db:
+                _set_owner_context(db, owner_id)
+                current = db.scalar(
+                    select(ProductionJobRecord).where(
+                        ProductionJobRecord.id == job_id,
+                        ProductionJobRecord.owner_id == owner_id,
+                        ProductionJobRecord.status == "rendering",
+                        ProductionJobRecord.render_lease_token == lease_token,
+                    ).with_for_update()
+                )
+                if current is None:
+                    output.unlink(missing_ok=True)
+                    return True
+                current.status = "render_ready"
+                current.render_lease_token = None
+                current.output_media_object_key = object_key
+                current.error_message = None
                 db.add(AuditEvent(
                     owner_id=owner_id, channel_id=channel_id,
                     actor_id=f"render-worker:{os.getenv('WORKER_ID', 'local')}",
-                    action="production_render.retry_scheduled" if retryable else "production_render.failed",
+                    action="production_render.completed",
                     resource_type="production_job", resource_id=str(job_id),
-                    details_json={
-                        "error": current.error_message,
-                        "attempt": render_attempt_count,
-                        "max_attempts": MAX_RENDER_ATTEMPTS,
-                        "retry_after": current.retry_after.isoformat() if current.retry_after else None,
-                    },
+                    details_json={"output_bytes": output.stat().st_size, "format": "h264-mp4"},
                 ))
                 db.commit()
-        logger.exception("Rendering failed for production job %s", job_id)
-    return True
+            logger.info("Rendered production job %s", job_id)
+        except Exception as exc:
+            output.unlink(missing_ok=True)
+            output.with_suffix(".mp3").unlink(missing_ok=True)
+            with _session_factory() as db:
+                _set_owner_context(db, owner_id)
+                current = db.scalar(
+                    select(ProductionJobRecord).where(
+                        ProductionJobRecord.id == job_id,
+                        ProductionJobRecord.owner_id == owner_id,
+                        ProductionJobRecord.status == "rendering",
+                        ProductionJobRecord.render_lease_token == lease_token,
+                    ).with_for_update()
+                )
+                if current is not None:
+                    current.error_message = f"{type(exc).__name__}: {exc}"[:2000]
+                    retryable = render_attempt_count < MAX_RENDER_ATTEMPTS
+                    current.status = "queued" if retryable else "failed"
+                    current.render_lease_token = None
+                    current.retry_after = (
+                        datetime.now(timezone.utc) + timedelta(seconds=render_retry_delay_seconds(render_attempt_count))
+                        if retryable else None
+                    )
+                    db.add(AuditEvent(
+                        owner_id=owner_id, channel_id=channel_id,
+                        actor_id=f"render-worker:{os.getenv('WORKER_ID', 'local')}",
+                        action="production_render.retry_scheduled" if retryable else "production_render.failed",
+                        resource_type="production_job", resource_id=str(job_id),
+                        details_json={
+                            "error": current.error_message,
+                            "attempt": render_attempt_count,
+                            "max_attempts": MAX_RENDER_ATTEMPTS,
+                            "retry_after": current.retry_after.isoformat() if current.retry_after else None,
+                        },
+                    ))
+                    db.commit()
+            logger.exception("Rendering failed for production job %s", job_id)
+        return True
+        finally:
+        heartbeat_stop.set()
+        heartbeat.join(timeout=2)
 
 
 def main() -> None:
