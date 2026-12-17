@@ -71,8 +71,8 @@ def send_email_verification_email(recipient: str, token: str) -> None:
     message["From"] = settings.smtp_from_email
     message["To"] = recipient
     message.set_content(
-        f"Verify your email address within {settings.email_verification_ttl_minutes} minutes:\\n\\n"
-        f"{verification_url}\\n\\n"
+        f"Verify your email address within {settings.email_verification_ttl_minutes} minutes:\n\n"
+        f"{verification_url}\n\n"
         "If you did not create this account, ignore this email."
     )
     context = ssl.create_default_context()
