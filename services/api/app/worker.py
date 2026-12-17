@@ -351,15 +351,24 @@ def process_one_job(worker_id: str) -> bool:
 
             resumed_upload_url = None
             if session_ciphertext and session_key_version:
-                resumed_upload_url = decrypt_youtube_upload_session(
-                    session_ciphertext, claimed.id, session_key_version
-                )
+                try:
+                    resumed_upload_url = decrypt_youtube_upload_session(
+                        session_ciphertext, claimed.id, session_key_version
+                    )
+                except Exception as exc:
+                    raise YoutubeUploadOutcomeUnknown(
+                        "Stored YouTube upload session cannot be decrypted; "
+                        "verify the channel before starting a new upload"
+                    ) from exc
                 if stored_upload_total != media_path.stat().st_size:
-                    raise PublishJobNotReadyError(
-                        "Stored upload session does not match the approved media size"
+                    raise YoutubeUploadOutcomeUnknown(
+                        "Stored upload session does not match the approved media size; "
+                        "automatic retry is paused"
                     )
             elif session_ciphertext or session_key_version:
-                raise PublishJobNotReadyError("Stored YouTube upload session is incomplete")
+                raise YoutubeUploadOutcomeUnknown(
+                    "Stored YouTube upload session is incomplete; automatic retry is paused"
+                )
 
             def save_session(upload_url: str, total_bytes: int) -> None:
                 _persist_upload_session(
