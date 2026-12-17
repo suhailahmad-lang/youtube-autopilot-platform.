@@ -1,0 +1,107 @@
+import enum
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, TimestampMixin
+
+
+class CandidateState(str, enum.Enum):
+    DRAFT = "draft"
+    IN_REVIEW = "in_review"
+    CHANGES_REQUESTED = "changes_requested"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    PUBLISHED = "published"
+
+
+class Channel(Base, TimestampMixin):
+    __tablename__ = "channels"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "youtube_channel_id", name="uq_channel_owner_youtube_id"),
+        Index("ix_channels_owner_status", "owner_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
+    youtube_channel_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    # Ciphertext only. Encryption/decryption belongs in a KMS-backed credential service.
+    oauth_refresh_token_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oauth_key_version: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    candidates: Mapped[list["VideoCandidateRecord"]] = relationship(back_populates="channel")
+
+
+class VideoCandidateRecord(Base, TimestampMixin):
+    __tablename__ = "video_candidates"
+    __table_args__ = (
+        UniqueConstraint("channel_id", "candidate_key", "version", name="uq_candidate_version"),
+        Index("ix_candidates_channel_state", "channel_id", "state"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("channels.id", ondelete="CASCADE"), nullable=False
+    )
+    candidate_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    video_format: Mapped[str] = mapped_column(String(24), nullable=False)
+    state: Mapped[CandidateState] = mapped_column(
+        Enum(CandidateState, name="candidate_state"), nullable=False, default=CandidateState.DRAFT
+    )
+    title: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    media_object_key: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    channel: Mapped[Channel] = relationship(back_populates="candidates")
+    approvals: Mapped[list["ReleaseApprovalRecord"]] = relationship(back_populates="candidate")
+
+
+class ReleaseApprovalRecord(Base):
+    __tablename__ = "release_approvals"
+    __table_args__ = (Index("ix_approvals_candidate", "candidate_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    candidate_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("video_candidates.id", ondelete="CASCADE"), nullable=False
+    )
+    candidate_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    reviewer_owner_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    decision: Mapped[str] = mapped_column(String(24), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    candidate: Mapped[VideoCandidateRecord] = relationship(back_populates="approvals")
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    __table_args__ = (Index("ix_audit_owner_created", "owner_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    channel_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    actor_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    action: Mapped[str] = mapped_column(String(128), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    details_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
