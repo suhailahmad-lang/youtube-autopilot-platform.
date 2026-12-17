@@ -16,6 +16,48 @@ from app.db.models import LoginAttemptBucket
 MAX_LOGIN_ATTEMPTS = 10
 MAX_LOGIN_ATTEMPTS_PER_IP = 30
 
+MAX_REGISTRATION_ATTEMPTS_PER_IP = 5
+
+
+def consume_registration_attempt(session: Session, client_ip: str | None) -> int:
+    """Consume a one-hour registration bucket for a known client IP."""
+    if not client_ip:
+        return 0
+    table = LoginAttemptBucket.__table__
+    dialect = session.get_bind().dialect.name
+    now = func.now()
+    if dialect == "postgresql":
+        insert = pg_insert(LoginAttemptBucket)
+        cutoff = func.now() - text("INTERVAL '1 hour'")
+    elif dialect == "sqlite":
+        insert = sqlite_insert(LoginAttemptBucket)
+        cutoff = func.datetime("now", "-1 hour")
+    else:
+        raise RuntimeError("Registration throttling requires PostgreSQL or SQLite")
+
+    statement = insert.values(
+        key_hash=_bucket_key("register:ip:" + client_ip),
+        window_started_at=now,
+        attempts=1,
+    )
+    statement = statement.on_conflict_do_update(
+        index_elements=[table.c.key_hash],
+        set_={
+            "window_started_at": case(
+                (table.c.window_started_at <= cutoff, now),
+                else_=table.c.window_started_at,
+            ),
+            "attempts": case(
+                (table.c.window_started_at <= cutoff, 1),
+                else_=table.c.attempts + 1,
+            ),
+        },
+    ).returning(table.c.attempts)
+    attempts = int(session.scalar(statement) or 0)
+    session.commit()
+    return attempts
+
+
 
 def _bucket_key(identifier: str) -> str:
     secret = get_settings().app_secret_key.get_secret_value().encode("utf-8")
