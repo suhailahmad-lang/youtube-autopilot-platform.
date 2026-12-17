@@ -445,3 +445,100 @@ def list_production_jobs(
         )
         for job in jobs
     ]
+
+
+class ProductionVideoReview(BaseModel):
+    decision: Literal["approved", "changes_requested", "rejected"]
+    note: str | None = Field(default=None, max_length=5000)
+
+
+@router.post("/{channel_id}/production-jobs/{job_id}/submit-video-review", response_model=ProductionJobListItem)
+def submit_production_video_for_review(
+    channel_id: UUID,
+    job_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> ProductionJobListItem:
+    """Move a rendered output into the human video-review queue; never publish it."""
+    _channel_or_404(db, channel_id, user.id)
+    job = db.scalar(
+        select(ProductionJobRecord).where(
+            ProductionJobRecord.id == job_id,
+            ProductionJobRecord.channel_id == channel_id,
+            ProductionJobRecord.owner_id == user.id,
+        ).with_for_update()
+    )
+    if job is None:
+        raise HTTPException(status_code=404, detail="Production job not found")
+    if job.status != "render_ready" or not job.output_media_object_key:
+        raise HTTPException(status_code=409, detail="Only a completed render can enter video review")
+    job.status = "awaiting_video_review"
+    db.add(AuditEvent(
+        owner_id=user.id,
+        channel_id=channel_id,
+        actor_id=str(user.id),
+        action="production_video.submitted_for_review",
+        resource_type="production_job",
+        resource_id=str(job.id),
+        details_json={"output_media_object_key": job.output_media_object_key},
+    ))
+    db.commit()
+    db.refresh(job)
+    return ProductionJobListItem(
+        id=job.id, script_draft_id=job.script_draft_id, channel_id=job.channel_id,
+        status=job.status, script_snapshot=job.script_snapshot_json,
+        output_media_object_key=job.output_media_object_key,
+        error_message=job.error_message, created_at=job.created_at.isoformat(),
+    )
+
+
+@router.post("/{channel_id}/production-jobs/{job_id}/video-review", response_model=ProductionJobListItem)
+def review_production_video(
+    channel_id: UUID,
+    job_id: UUID,
+    payload: ProductionVideoReview,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> ProductionJobListItem:
+    """Record final video review. Approval is not a publishing instruction."""
+    _channel_or_404(db, channel_id, user.id)
+    job = db.scalar(
+        select(ProductionJobRecord).where(
+            ProductionJobRecord.id == job_id,
+            ProductionJobRecord.channel_id == channel_id,
+            ProductionJobRecord.owner_id == user.id,
+        ).with_for_update()
+    )
+    if job is None:
+        raise HTTPException(status_code=404, detail="Production job not found")
+    if job.status != "awaiting_video_review":
+        raise HTTPException(status_code=409, detail="Only videos awaiting review can be reviewed")
+    next_status = {
+        "approved": "video_approved",
+        "changes_requested": "render_ready",
+        "rejected": "failed",
+    }[payload.decision]
+    if payload.decision == "changes_requested":
+        job.error_message = payload.note or "Changes requested during final video review"
+    elif payload.decision == "rejected":
+        job.error_message = payload.note or "Video rejected during final review"
+    else:
+        job.error_message = None
+    job.status = next_status
+    db.add(AuditEvent(
+        owner_id=user.id,
+        channel_id=channel_id,
+        actor_id=str(user.id),
+        action=f"production_video.{payload.decision}",
+        resource_type="production_job",
+        resource_id=str(job.id),
+        details_json={"note": payload.note, "status": next_status},
+    ))
+    db.commit()
+    db.refresh(job)
+    return ProductionJobListItem(
+        id=job.id, script_draft_id=job.script_draft_id, channel_id=job.channel_id,
+        status=job.status, script_snapshot=job.script_snapshot_json,
+        output_media_object_key=job.output_media_object_key,
+        error_message=job.error_message, created_at=job.created_at.isoformat(),
+    )
