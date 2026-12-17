@@ -21,6 +21,14 @@ class Settings(BaseSettings):
     database_url: str
     cors_origins: str = "http://localhost:3000"
     trusted_proxy_ips: str = ""
+    web_app_url: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, gt=0, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from_email: str | None = None
+    smtp_use_starttls: bool = True
+    password_reset_ttl_minutes: int = Field(default=30, gt=0, le=120)
     google_oauth_client_id: str | None = None
     youtube_data_api_key: SecretStr | None = None
     google_oauth_client_secret: SecretStr | None = None
@@ -79,6 +87,11 @@ class Settings(BaseSettings):
         if len(decoded) != 32:
             raise ValueError("YOUTUBE_TOKEN_ENCRYPTION_KEY must decode to exactly 32 bytes")
         return value
+
+    @field_validator("smtp_password", mode="before")
+    @classmethod
+    def empty_smtp_password_to_none(cls, value):
+        return None if value == "" else value
 
     @field_validator("media_s3_secret_access_key", "media_s3_session_token", mode="before")
     @classmethod
