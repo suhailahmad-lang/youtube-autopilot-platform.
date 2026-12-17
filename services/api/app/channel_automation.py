@@ -91,6 +91,7 @@ def update_automation(
         schedule.next_run_at = now if payload.enabled else now + timedelta(days=payload.interval_days)
         schedule.lease_expires_at = None
         schedule.last_error = None
+    db.flush()
     db.add(AuditEvent(
         owner_id=user.id, channel_id=channel_id, actor_id=str(user.id),
         action="channel.automation.updated", resource_type="channel_automation",
