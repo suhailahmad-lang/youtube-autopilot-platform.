@@ -1,0 +1,109 @@
+from collections.abc import Generator
+from types import SimpleNamespace
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.config import get_settings
+from app.db.models import AuditEvent, Channel, ChannelProfile, ScriptDraftRecord
+
+
+SCRIPT = {
+    "title": "A clear explainer",
+    "description": "An original educational description.",
+    "opening_hook": "Have you wondered how this works?",
+    "narration": "First, learn the principle. Then see an example.",
+    "scenes": [{
+        "scene": 1,
+        "visual_direction": "Show a simple animation.",
+        "on_screen_text": "The principle",
+        "narration_segment": "First, learn the principle.",
+    }],
+    "tags": ["education", "explainer"],
+    "fact_check_items": ["Verify the cited scientific principle."],
+}
+
+
+def test_generated_script_is_persisted_and_review_is_owner_scoped(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", "test-only-secret-not-used-for-production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://test:test@127.0.0.1:5432/test_database")
+    monkeypatch.setenv("AI_PROVIDER_BASE_URL", "https://ai.example/v1")
+    monkeypatch.setenv("AI_PROVIDER_API_KEY", "test-key")
+    monkeypatch.setenv("AI_PROVIDER_MODEL", "test-model")
+    get_settings.cache_clear()
+
+    from app import auth, main
+    from app.db.session import get_db_session
+    from app import channel_profiles
+
+    monkeypatch.setattr(channel_profiles, "generate_video_script", lambda **kwargs: SCRIPT)
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Channel.__table__.create(engine)
+    ChannelProfile.__table__.create(engine)
+    ScriptDraftRecord.__table__.create(engine)
+    AuditEvent.__table__.create(engine)
+    factory = sessionmaker(bind=engine, class_=Session)
+    owner_id, other_owner_id = uuid4(), uuid4()
+    channel_id, other_channel_id = uuid4(), uuid4()
+
+    with factory() as session:
+        session.add_all([
+            Channel(id=channel_id, owner_id=owner_id, youtube_channel_id="UC-owned", display_name="Owned"),
+            Channel(id=other_channel_id, owner_id=other_owner_id, youtube_channel_id="UC-other", display_name="Other"),
+        ])
+        session.add(ChannelProfile(channel_id=channel_id, niche="Education"))
+        session.commit()
+
+    def override_db() -> Generator[Session, None, None]:
+        with factory() as session:
+            yield session
+
+    main.app.dependency_overrides[get_db_session] = override_db
+    main.app.dependency_overrides[auth.get_current_user] = lambda: SimpleNamespace(id=owner_id)
+    brief = {
+        "sequence": 1,
+        "pillar": "Science",
+        "working_title": "How it works",
+        "format": "short",
+        "audience_promise": "Understand one useful idea.",
+        "hook_direction": "Open with a question.",
+        "narrative_beats": ["Question", "Explanation", "Example"],
+        "call_to_action": "Follow for more.",
+        "research_checks": ["Verify claims."],
+    }
+    try:
+        with TestClient(main.app) as client:
+            generated = client.post(f"/channels/{channel_id}/generate-script", json=brief)
+            assert generated.status_code == 200
+            body = generated.json()
+            assert body["status"] == "pending_review"
+            assert body["title"] == SCRIPT["title"]
+
+            listed = client.get(f"/channels/{channel_id}/script-drafts")
+            assert listed.status_code == 200
+            assert len(listed.json()) == 1
+            assert listed.json()[0]["id"] == body["id"]
+
+            approved = client.post(
+                f"/channels/{channel_id}/script-drafts/{body['id']}/review",
+                json={"decision": "approved", "note": "Script checked"},
+            )
+            assert approved.status_code == 200
+            assert approved.json()["status"] == "approved"
+
+            duplicate = client.post(
+                f"/channels/{channel_id}/script-drafts/{body['id']}/review",
+                json={"decision": "rejected"},
+            )
+            assert duplicate.status_code == 409
+
+            foreign = client.get(f"/channels/{other_channel_id}/script-drafts")
+            assert foreign.status_code == 404
+    finally:
+        main.app.dependency_overrides.clear()
+        engine.dispose()
+        get_settings.cache_clear()
