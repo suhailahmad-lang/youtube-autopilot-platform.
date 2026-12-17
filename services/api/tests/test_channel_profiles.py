@@ -60,10 +60,25 @@ def test_channel_strategy_profile_is_owner_scoped(monkeypatch) -> None:
                 "videos_per_week": 5,
                 "timezone": "Asia/Kolkata",
             }
+            unconfigured_plan = client.post(f"/channels/{channel_id}/content-plan")
+            assert unconfigured_plan.status_code == 409
+
             saved = client.put(f"/channels/{channel_id}/profile", json=payload)
             assert saved.status_code == 200
             assert saved.json()["niche"] == payload["niche"]
             assert saved.json()["content_pillars"] == payload["content_pillars"]
+
+            plan = client.post(f"/channels/{channel_id}/content-plan?count=4")
+            assert plan.status_code == 200
+            briefs = plan.json()
+            assert len(briefs) == 4
+            assert briefs[0]["pillar"] == "Space"
+            assert briefs[0]["format"] == "short"
+            assert briefs[1]["format"] == "long_form"
+            assert all(brief["research_checks"] for brief in briefs)
+
+            invalid_count = client.post(f"/channels/{channel_id}/content-plan?count=22")
+            assert invalid_count.status_code == 422
 
             loaded = client.get(f"/channels/{channel_id}/profile")
             assert loaded.status_code == 200
