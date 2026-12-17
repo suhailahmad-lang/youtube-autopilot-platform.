@@ -22,6 +22,17 @@ from app.workflows.visual_generation import generate_scene_image
 
 logger = logging.getLogger("youtube_autopilot.render_worker")
 
+MAX_RENDER_ATTEMPTS = 3
+
+
+def render_retry_delay_seconds(attempt_count: int) -> int:
+    """Exponential retry delay, capped at 30 minutes."""
+    if attempt_count < 1:
+        raise ValueError("attempt_count must be positive")
+    return min(1800, 60 * (2 ** (attempt_count - 1)))
+
+
+
 
 def _session_factory():
     from app.db.session import SessionFactory
@@ -292,10 +303,10 @@ def process_one_job() -> bool:
             )
             if current is not None:
                 current.error_message = f"{type(exc).__name__}: {exc}"[:2000]
-                retryable = render_attempt_count < 3
+                retryable = render_attempt_count < MAX_RENDER_ATTEMPTS
                 current.status = "queued" if retryable else "failed"
                 current.retry_after = (
-                    datetime.now(timezone.utc) + timedelta(seconds=min(1800, 60 * (2 ** max(0, render_attempt_count - 1))))
+                    datetime.now(timezone.utc) + timedelta(seconds=render_retry_delay_seconds(render_attempt_count))
                     if retryable else None
                 )
                 db.add(AuditEvent(
@@ -306,7 +317,7 @@ def process_one_job() -> bool:
                     details_json={
                         "error": current.error_message,
                         "attempt": render_attempt_count,
-                        "max_attempts": 3,
+                        "max_attempts": MAX_RENDER_ATTEMPTS,
                         "retry_after": current.retry_after.isoformat() if current.retry_after else None,
                     },
                 ))
