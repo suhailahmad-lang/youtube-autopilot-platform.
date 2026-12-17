@@ -47,6 +47,16 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     ports:
       - "127.0.0.1:8000:8000"
 
@@ -109,7 +119,8 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
   migrate:
     build:
