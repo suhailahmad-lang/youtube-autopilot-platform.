@@ -12,7 +12,7 @@ type AnalyticsInsights = { current_period: { views: number; watch_hours: number;
 type Candidate = { id: string; channel_id: string; version: number; video_format: string; state: string; title: string; description: string; media_object_key: string; content_sha256: string; publish_job_id?: string | null; media_url?: string };
 type Job = { id: string; candidate_id: string; channel_id: string; candidate_version: number; state: string; scheduled_at: string; attempt_count: number; youtube_video_id?: string | null };
 type ContentBrief = { sequence: number; pillar: string; working_title: string; format: string; audience_promise: string; hook_direction: string; narrative_beats: string[]; call_to_action: string; research_checks: string[] };
-type ProductionJob = { id: string; script_draft_id: string; channel_id: string; status: string; script_snapshot: { title?: string }; media_available: boolean; preview_url?: string; error_message?: string | null; created_at: string };
+type ProductionJob = { id: string; script_draft_id: string; channel_id: string; status: string; script_snapshot: { title?: string }; media_available: boolean; preview_url?: string; publish_job_id?: string | null; error_message?: string | null; created_at: string };
 type ScriptDraft = { id: string; channel_id: string; status: string; script: { title?: string; description?: string; opening_hook?: string; narration?: string; scenes?: { visual_direction?: string; narration_segment?: string }[]; tags?: string[]; fact_check_items?: string[]; seo?: { seo_title: string; seo_description: string; tags: string[]; hashtags: string[]; thumbnail_concept: string; thumbnail_prompt: string; thumbnail_object_key?: string; thumbnail_preview_url?: string } }; review_note?: string | null; created_at: string };
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -471,7 +471,7 @@ export default function Home() {
         method: "POST", body: JSON.stringify({ decision, note }),
       });
       await refresh();
-      setNotice(decision === "approved" ? "Final video approved. Publishing has not been queued." : decision === "rejected" ? "Video rejected." : "Changes requested. The video remains unpublished.");
+      setNotice(decision === "approved" ? "Final video approved. Its verified media is queued for YouTube upload (private visibility by default)." : decision === "rejected" ? "Video rejected." : "Changes requested. The video remains unpublished.");
     } catch (err) { setNotice(err instanceof Error ? err.message : "Final video review failed"); }
     finally { setBusy(false); }
   }
