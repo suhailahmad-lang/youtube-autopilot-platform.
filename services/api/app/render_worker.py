@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text
 
 from app.config import get_settings
 from app.db.models import AuditEvent, ProductionJobRecord
@@ -123,28 +123,23 @@ def process_one_job() -> bool:
     settings = get_settings()
     with SessionFactory() as db:
         # Claim atomically; only one worker can move a queued job into rendering.
-        job = db.scalar(
-            select(ProductionJobRecord)
-            .where(ProductionJobRecord.status == "queued")
-            .order_by(ProductionJobRecord.created_at)
-            .with_for_update(skip_locked=True)
-            .limit(1)
-        )
-        if job is None:
+        # SECURITY DEFINER function claims across owners without granting BYPASSRLS.
+        claimed = db.execute(
+            text("SELECT id, owner_id, channel_id, script_snapshot_json FROM claim_next_production_job()")
+        ).mappings().first()
+        if claimed is None:
             db.rollback()
             return False
-        set_owner_context(db, job.owner_id)
-        job.status = "rendering"
-        job.error_message = None
-        job_id, owner_id, channel_id = job.id, job.owner_id, job.channel_id
-        snapshot = dict(job.script_snapshot_json or {})
+        job_id, owner_id, channel_id = claimed["id"], claimed["owner_id"], claimed["channel_id"]
+        set_owner_context(db, owner_id)
+        snapshot = dict(claimed["script_snapshot_json"] or {})
         db.commit()
 
     object_name = f"{uuid4().hex}.mp4"
     object_key = f"{channel_id}/renders/{object_name}"
     output = Path(settings.media_storage_root) / object_key
     try:
-        render_storyboard(snapshot, output, str(snapshot.get("format") or "short"))
+        render_storyboard(snapshot, output, str(snapshot.get("video_format") or snapshot.get("format") or "short"))
         with SessionFactory() as db:
             set_owner_context(db, owner_id)
             current = db.scalar(
