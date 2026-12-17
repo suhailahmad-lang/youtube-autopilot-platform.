@@ -1,9 +1,4 @@
-"""Deterministic FFmpeg storyboard renderer for approved script drafts.
-
-This produces a real, reviewable MP4 from the approved script text. It deliberately
-does not pretend to synthesize narration or stock footage; those require configured
-media providers and are separate pipeline stages.
-"""
+"""Generate provider-backed narration and scene artwork, then assemble a reviewable MP4."""
 from __future__ import annotations
 
 import logging
