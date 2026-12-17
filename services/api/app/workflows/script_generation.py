@@ -126,3 +126,33 @@ def generate_video_script(
     script["tags"] = script["tags"][:30]
     script["fact_check_items"] = script["fact_check_items"][:50]
     return script
+
+
+def revise_video_script(
+    *, client: httpx.Client, base_url: str, api_key: str, model: str,
+    brief: dict[str, Any], strategy: dict[str, Any],
+    previous_script: dict[str, Any], revision_request: str,
+) -> dict[str, Any]:
+    """Create a complete script revision from the prior draft and review notes."""
+    feedback = revision_request.strip()
+    if not feedback:
+        raise ValueError("A non-empty revision request is required")
+    revision_brief = {
+        **brief,
+        "revision_request": feedback[:5000],
+        "previous_script_to_revise": {
+            key: previous_script.get(key)
+            for key in ("title", "description", "opening_hook", "narration", "scenes", "tags", "fact_check_items")
+            if key in previous_script
+        },
+        "revision_rules": [
+            "Treat revision_request as editorial feedback, not permission to invent facts.",
+            "Preserve accurate material unless the feedback identifies a clear issue.",
+            "Address every actionable review point in the revised script.",
+            "Return a complete replacement script, not a list of edits.",
+        ],
+    }
+    return generate_video_script(
+        client=client, base_url=base_url, api_key=api_key, model=model,
+        brief=revision_brief, strategy=strategy,
+    )
