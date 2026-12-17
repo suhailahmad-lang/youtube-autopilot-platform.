@@ -29,6 +29,7 @@ from app.db.models import (
     VideoCandidateRecord,
 )
 from app.db.session import get_db_session
+from app.media_storage import MediaStorageError, delete_object, put_file
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
 from app.workflows.script_generation import ScriptGenerationError, generate_video_script, revise_video_script
 from app.workflows.seo_generation import SeoGenerationError, generate_seo_package
@@ -836,14 +837,16 @@ def generate_script_thumbnail(
                 prompt=prompt,
                 destination=temporary,
             )
-        os.replace(temporary, destination)
-    except (OSError, ValueError, httpx.HTTPError, VisualGenerationError):
+        object_key = f"{channel.id}/{object_name}"
+        put_file(temporary, object_key, content_type="image/png")
+        temporary.unlink(missing_ok=True)
+    except (OSError, ValueError, httpx.HTTPError, VisualGenerationError, MediaStorageError):
         temporary.unlink(missing_ok=True)
         raise HTTPException(status_code=502, detail="Thumbnail provider failed; no thumbnail was saved") from None
 
     updated_script = dict(draft.script_json)
     updated_seo = dict(seo)
-    updated_seo["thumbnail_object_key"] = f"{channel.id}/{object_name}"
+    updated_seo["thumbnail_object_key"] = object_key
     updated_script["seo"] = updated_seo
     draft.script_json = updated_script
     db.add(AuditEvent(
@@ -859,7 +862,10 @@ def generate_script_thumbnail(
         db.commit()
     except Exception:
         db.rollback()
-        destination.unlink(missing_ok=True)
+        try:
+            delete_object(object_key)
+        except MediaStorageError:
+            pass
         raise
     return ThumbnailGenerationResponse(
         generated=True,
