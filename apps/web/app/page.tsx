@@ -191,27 +191,16 @@ export default function Home() {
   async function generatePortfolioScripts() {
     if (!channels.length) { setNotice("Connect at least one channel first."); return; }
     setBusy(true);
-    let created = 0;
-    const failures: string[] = [];
     try {
-      const portfolio = await request("/portfolio/content-plans?count=7", { method: "POST" });
-      for (const plan of portfolio.plans || []) {
-        const brief = (plan.briefs || [])[0];
-        if (!brief) { failures.push(plan.channel_name + ": no content brief"); continue; }
-        try {
-          await request(`/channels/${plan.channel_id}/generate-script`, {
-            method: "POST",
-            body: JSON.stringify(brief),
-          });
-          created += 1;
-        } catch (err) {
-          failures.push(plan.channel_name + ": " + (err instanceof Error ? err.message : "script generation failed"));
-        }
-      }
+      const result = await request("/portfolio/script-drafts?count=1", { method: "POST" });
       await refresh();
-      const skipped = (portfolio.skipped_channels || []).length;
-      const failureText = failures.length ? " Issues: " + failures.join("; ") : "";
-      setNotice(`Created ${created} script draft(s) for review across ${portfolio.planned_channels} configured channel(s). ${skipped} channel(s) skipped for missing strategy. No scripts were approved or published.${failureText}`);
+      const skipped = (result.skipped_channels || []).length;
+      const failures = (result.failures || []).map((item: { channel_name: string; reason: string }) => item.channel_name + ": " + item.reason);
+      const details = [
+        skipped ? skipped + " channel(s) skipped because their strategy is not configured." : "",
+        failures.length ? "Provider issues: " + failures.join("; ") : "",
+      ].filter(Boolean).join(" ");
+      setNotice(`Created ${result.created_drafts} script draft(s) across ${result.planned_channels} configured channel(s). All drafts are awaiting your review; none were approved or published. ${details}`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not generate portfolio scripts");
     } finally {
