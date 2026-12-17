@@ -191,6 +191,6 @@ Production deployment is an operator-run procedure; CI does not provision cloud 
 5. Check `docker compose --env-file .env.production ps` and `docker compose --env-file .env.production logs --tail=200 api worker render-worker web`. The migration runner records applied migration filenames and is safe to re-run.
 7. Verify `https://api.example.com/health/live`, `https://api.example.com/health/ready`, and the public web app through the TLS proxy. Replace example hostnames with the configured real domains.
 8. Connect a dedicated test YouTube channel, generate a test video, inspect the final rendered file, approve it, and confirm the first upload is private in YouTube Studio. Exercise worker restart recovery and reconciliation before onboarding other channels.
-9. Configure backups for PostgreSQL and media volume, test restore, monitor disk capacity and worker logs, and configure alerting before regular operation.
+9. Run `sh scripts/backup-production.sh .env.production ./backups` for PostgreSQL and private-media snapshots. Copy backups off-host, encrypt them at rest, define retention, and test a restore before regular operation.
 
 The Compose file intentionally binds web/API ports to loopback. A host-level TLS reverse proxy and firewall are required. Local named volumes are not a substitute for off-host backups or highly available object storage. Android debug packaging requires the HTTPS API URL in the GitHub Actions variable `NEXT_PUBLIC_API_URL`; a signed release APK additionally requires protected signing credentials.
