@@ -7,13 +7,17 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.db.models import AuditEvent, Channel, ChannelProfile, ContentPlanRecord
+from app.db.models import AuditEvent, Channel, ChannelProfile, ContentPlanRecord, ScriptDraftRecord
 
 
 def test_portfolio_content_plans_are_atomic_owner_scoped_and_skip_unconfigured_channels(monkeypatch) -> None:
     monkeypatch.setenv("APP_SECRET_KEY", "test-only-secret-not-used-for-production")
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://test:test@127.0.0.1:5432/test_database")
+    monkeypatch.setenv("AI_PROVIDER_BASE_URL", "https://ai.example/v1")
+    monkeypatch.setenv("AI_PROVIDER_API_KEY", "test-key")
+    monkeypatch.setenv("AI_PROVIDER_MODEL", "test-model")
     from app import auth, main
+    from app.workflows import script_generation
     from app.config import get_settings
     from app.db.session import get_db_session
 
@@ -21,7 +25,7 @@ def test_portfolio_content_plans_are_atomic_owner_scoped_and_skip_unconfigured_c
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
-    for model in (Channel, ChannelProfile, ContentPlanRecord, AuditEvent):
+    for model in (Channel, ChannelProfile, ContentPlanRecord, ScriptDraftRecord, AuditEvent):
         model.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
     owner_id, other_owner_id = uuid4(), uuid4()
@@ -42,6 +46,16 @@ def test_portfolio_content_plans_are_atomic_owner_scoped_and_skip_unconfigured_c
         with factory() as db:
             yield db
 
+    monkeypatch.setattr(script_generation, "generate_video_script", lambda **kwargs: {
+        "title": "A safe science explainer",
+        "description": "An original educational overview.",
+        "opening_hook": "Have you wondered how this works?",
+        "narration": "Learn the principle with a simple example.",
+        "scenes": [{"scene": 1, "visual_direction": "Show a diagram.",
+                    "on_screen_text": "The principle",
+                    "narration_segment": "Learn the principle."}],
+        "tags": ["science"], "fact_check_items": ["Verify the key claim."],
+    })
     main.app.dependency_overrides[get_db_session] = override_db
     main.app.dependency_overrides[auth.get_current_user] = lambda: SimpleNamespace(id=owner_id)
     try:
