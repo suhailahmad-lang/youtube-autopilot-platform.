@@ -170,7 +170,8 @@ def upload_video_resumable(
                 )
             except httpx.HTTPError as exc:
                 raise YoutubeUploadOutcomeUnknown(
-                    "YouTube upload connection failed after a media request; automatic retry is paused to prevent duplicate videos"
+                    "YouTube upload connection failed after a media request; automatic retry is paused " 
+                    "to prevent duplicate videos"
                 ) from exc
             if response.status_code in {200, 201}:
                 try:
@@ -179,11 +180,13 @@ def upload_video_resumable(
                     status = payload["status"]["uploadStatus"]
                 except (ValueError, KeyError, TypeError):
                     raise YoutubeUploadOutcomeUnknown(
-                        "YouTube returned a completion response without a usable video ID; automatic retry is paused"
+                        "YouTube returned a completion response without a usable video ID; " 
+                        "automatic retry is paused"
                     ) from None
                 if not isinstance(video_id, str) or not video_id:
                     raise YoutubeUploadOutcomeUnknown(
-                        "YouTube may have completed the upload but did not return a usable video ID; automatic retry is paused"
+                        "YouTube may have completed the upload but did not return a usable video ID; " 
+                        "automatic retry is paused"
                     )
                 return YoutubeUploadResult(video_id=video_id, status=str(status))
             if response.status_code == 308:
@@ -219,7 +222,8 @@ def upload_video_resumable(
                 continue
             if response.status_code == 408 or response.status_code >= 500:
                 raise YoutubeUploadOutcomeUnknown(
-                    f"YouTube returned HTTP {response.status_code} after a media request; automatic retry is paused to prevent duplicate videos"
+                    f"YouTube returned HTTP {response.status_code} after a media request; " 
+                    "automatic retry is paused to prevent duplicate videos"
                 )
             if response.is_error:
                 raise YoutubeUploadError(
