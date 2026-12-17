@@ -14,23 +14,23 @@ def valid_environment() -> dict[str, str]:
         "APP_DB_PASSWORD": "api-password-that-is-long-enough-2026",
         "WORKER_DB_PASSWORD": "worker-password-that-is-long-enough-2026",
         "APP_SECRET_KEY": "s" * 48,
-        "CORS_ORIGINS": "https://app.example.net",
+        "CORS_ORIGINS": "https://app.example.test",
         "GOOGLE_OAUTH_CLIENT_ID": "client-id.apps.googleusercontent.com",
         "GOOGLE_OAUTH_CLIENT_SECRET": "google-secret-value",
-        "GOOGLE_OAUTH_REDIRECT_URI": "https://api.example.net/integrations/youtube/callback",
+        "GOOGLE_OAUTH_REDIRECT_URI": "https://api.example.test/integrations/youtube/callback",
         "YOUTUBE_DATA_API_KEY": "youtube-data-key",
         "YOUTUBE_TOKEN_ENCRYPTION_KEY": base64.urlsafe_b64encode(b"k" * 32).decode(),
-        "NEXT_PUBLIC_API_URL": "https://api.example.net",
+        "NEXT_PUBLIC_API_URL": "https://api.example.test",
         "AI_PROVIDER_API_KEY": "ai-key",
         "AI_PROVIDER_MODEL": "text-model",
-        "AI_PROVIDER_BASE_URL": "https://ai.example.net/v1",
+        "AI_PROVIDER_BASE_URL": "https://ai.example.test/v1",
         "TTS_PROVIDER_API_KEY": "tts-key",
         "TTS_PROVIDER_MODEL": "tts-model",
         "TTS_PROVIDER_VOICE": "voice",
-        "TTS_PROVIDER_BASE_URL": "https://tts.example.net/v1",
+        "TTS_PROVIDER_BASE_URL": "https://tts.example.test/v1",
         "VISUAL_PROVIDER_API_KEY": "visual-key",
         "VISUAL_PROVIDER_MODEL": "image-model",
-        "VISUAL_PROVIDER_BASE_URL": "https://images.example.net/v1",
+        "VISUAL_PROVIDER_BASE_URL": "https://images.example.test/v1",
     }
 
 
@@ -79,7 +79,7 @@ def test_invalid_encryption_key_is_rejected(tmp_path: Path) -> None:
 
 def test_non_https_provider_endpoint_is_rejected(tmp_path: Path) -> None:
     values = valid_environment()
-    values["TTS_PROVIDER_BASE_URL"] = "http://tts.example.net/v1"
+    values["TTS_PROVIDER_BASE_URL"] = "http://tts.example.test/v1"
     result = run_validator(tmp_path, values)
     assert result.returncode == 1
     assert "TTS_PROVIDER_BASE_URL" in result.stdout
@@ -95,7 +95,7 @@ def test_malformed_encryption_key_is_rejected(tmp_path: Path) -> None:
 
 def test_example_provider_domains_are_rejected(tmp_path: Path) -> None:
     values = valid_environment()
-    values["AI_PROVIDER_BASE_URL"] = "https://api.example.net/v1"
+    values["AI_PROVIDER_BASE_URL"] = "https://api.example.test/v1"
     result = run_validator(tmp_path, values)
     assert result.returncode == 1
     assert "AI_PROVIDER_BASE_URL" in result.stdout
