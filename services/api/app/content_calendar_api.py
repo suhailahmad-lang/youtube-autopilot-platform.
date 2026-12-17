@@ -409,3 +409,80 @@ def list_portfolio_calendar_events(
         {**CalendarEventResponse.model_validate(event).model_dump(), "channel_name": channel_name}
         for event, channel_name in rows
     ]
+
+
+class CalendarBulkEventCreate(BaseModel):
+    channel_id: UUID
+    scheduled_at: datetime
+    timezone: str = Field(min_length=1, max_length=64)
+    working_title: str = Field(min_length=1, max_length=200)
+    pillar: str = Field(default="General", max_length=120)
+    format: str = Field(min_length=1, max_length=24)
+
+
+class CalendarBulkCreate(BaseModel):
+    events: list[CalendarBulkEventCreate] = Field(min_length=1, max_length=100)
+
+
+@portfolio_calendar_router.post("/events/bulk", response_model=list[PortfolioCalendarEventResponse], status_code=201)
+def create_portfolio_calendar_events(
+    payload: CalendarBulkCreate,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> list[dict]:
+    """Atomically save a multi-channel editorial batch; never creates publish jobs."""
+    set_owner_context(db, user.id)
+    channel_ids = {item.channel_id for item in payload.events}
+    channels = list(db.scalars(
+        select(Channel).where(Channel.id.in_(channel_ids), Channel.owner_id == user.id)
+    ))
+    channel_names = {channel.id: channel.display_name for channel in channels}
+    if set(channel_names) != channel_ids:
+        raise HTTPException(status_code=404, detail="One or more channels were not found")
+
+    seen: set[tuple[UUID, datetime]] = set()
+    records: list[CalendarEventRecord] = []
+    for item in payload.events:
+        _validate_event_fields(item.scheduled_at, item.timezone, item.format)
+        key = (item.channel_id, item.scheduled_at)
+        if key in seen:
+            raise HTTPException(status_code=422, detail="The batch contains duplicate channel/time slots")
+        seen.add(key)
+        title = item.working_title.strip()
+        if not title:
+            raise HTTPException(status_code=422, detail="working_title cannot be empty")
+        records.append(CalendarEventRecord(
+            owner_id=user.id,
+            channel_id=item.channel_id,
+            scheduled_at=item.scheduled_at,
+            timezone=item.timezone,
+            working_title=title,
+            pillar=item.pillar.strip() or "General",
+            format=item.format,
+            status="planned",
+        ))
+
+    try:
+        db.add_all(records)
+        db.flush()
+        db.add_all([
+            AuditEvent(
+                owner_id=user.id,
+                channel_id=event.channel_id,
+                actor_id=str(user.id),
+                action="calendar_event.created",
+                resource_type="calendar_event",
+                resource_id=str(event.id),
+                details_json={"scheduled_at": event.scheduled_at.isoformat(), "format": event.format, "batch": True},
+            )
+            for event in records
+        ])
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="A channel already has an event at one of the requested times") from None
+
+    return [
+        {**CalendarEventResponse.model_validate(event).model_dump(), "channel_name": channel_names[event.channel_id]}
+        for event in records
+    ]
