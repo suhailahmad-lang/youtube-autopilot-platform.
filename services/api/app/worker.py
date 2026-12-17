@@ -35,7 +35,11 @@ from app.publish_queue import (
     load_approved_publish_context,
     renew_publish_job_lease,
 )
-from app.youtube_credentials import decrypt_youtube_refresh_token
+from app.youtube_credentials import (
+    decrypt_youtube_refresh_token,
+    decrypt_youtube_upload_session,
+    encrypt_youtube_upload_session,
+)
 from app.youtube_upload import (
     YoutubeReauthorizationRequired,
     YoutubeUploadError,
@@ -198,6 +202,67 @@ def _record_outcome_unknown(
             db.commit()
 
 
+def _persist_upload_session(
+    *, job_id: UUID, owner_id: UUID, worker_id: str, upload_url: str, total_bytes: int
+) -> None:
+    """Encrypt and persist the Google session before sending any media bytes."""
+    from app.db.session import set_owner_context
+
+    ciphertext, key_version = encrypt_youtube_upload_session(upload_url, job_id)
+    with _session_factory() as db:
+        set_owner_context(db, owner_id)
+        result = db.execute(
+            update(PublishJobRecord)
+            .where(
+                PublishJobRecord.id == job_id,
+                PublishJobRecord.owner_id == owner_id,
+                PublishJobRecord.state == PublishJobState.PROCESSING,
+                PublishJobRecord.locked_by == worker_id,
+            )
+            .values(
+                upload_session_ciphertext=ciphertext,
+                upload_session_key_version=key_version,
+                upload_offset=0,
+                upload_total_bytes=total_bytes,
+            )
+        )
+        if result.rowcount != 1:
+            db.rollback()
+            raise YoutubeUploadError("Could not safely persist the YouTube upload session")
+        db.commit()
+
+
+def _persist_upload_progress(
+    *, job_id: UUID, owner_id: UUID, worker_id: str, offset: int, total_bytes: int
+) -> None:
+    """Persist only server-acknowledged bytes while the worker still owns the lease."""
+    from app.db.session import set_owner_context
+
+    try:
+        with _session_factory() as db:
+            set_owner_context(db, owner_id)
+            result = db.execute(
+                update(PublishJobRecord)
+                .where(
+                    PublishJobRecord.id == job_id,
+                    PublishJobRecord.owner_id == owner_id,
+                    PublishJobRecord.state == PublishJobState.PROCESSING,
+                    PublishJobRecord.locked_by == worker_id,
+                    PublishJobRecord.upload_total_bytes == total_bytes,
+                )
+                .values(upload_offset=offset)
+            )
+            if result.rowcount != 1:
+                db.rollback()
+                raise RuntimeError("Publish lease or upload session changed")
+            db.commit()
+    except Exception as exc:
+        raise YoutubeUploadOutcomeUnknown(
+            "YouTube acknowledged upload bytes but the worker could not persist the offset; "
+            "automatic retry is paused for reconciliation"
+        ) from exc
+
+
 def _lease_heartbeat(claimed, worker_id: str, stop: threading.Event) -> None:
     """Keep long-running resumable uploads leased while work is active."""
     while not stop.wait(60):
@@ -249,6 +314,11 @@ def process_one_job(worker_id: str) -> bool:
             key_version = context.channel.oauth_key_version
             channel_id = context.channel.id
             owner_id = context.channel.owner_id
+            upload_session = db.get(PublishJobRecord, claimed.id)
+            session_ciphertext = upload_session.upload_session_ciphertext
+            session_key_version = upload_session.upload_session_key_version
+            stored_upload_offset = upload_session.upload_offset
+            stored_upload_total = upload_session.upload_total_bytes
             if not refresh_ciphertext or not key_version:
                 raise PublishJobNotReadyError("YouTube refresh token is not available")
             refresh_token = decrypt_youtube_refresh_token(
@@ -279,13 +349,47 @@ def process_one_job(worker_id: str) -> bool:
                 )
                 verify_media_integrity(media_path, candidate)
 
-            # Do not hold a database connection/transaction during the network upload.
-            # The lease heartbeat uses its own short-lived session while this runs.
+            resumed_upload_url = None
+            if session_ciphertext and session_key_version:
+                resumed_upload_url = decrypt_youtube_upload_session(
+                    session_ciphertext, claimed.id, session_key_version
+                )
+                if stored_upload_total != media_path.stat().st_size:
+                    raise PublishJobNotReadyError(
+                        "Stored upload session does not match the approved media size"
+                    )
+            elif session_ciphertext or session_key_version:
+                raise PublishJobNotReadyError("Stored YouTube upload session is incomplete")
+
+            def save_session(upload_url: str, total_bytes: int) -> None:
+                _persist_upload_session(
+                    job_id=claimed.id,
+                    owner_id=owner_id,
+                    worker_id=worker_id,
+                    upload_url=upload_url,
+                    total_bytes=total_bytes,
+                )
+
+            def save_progress(offset: int, total_bytes: int) -> None:
+                _persist_upload_progress(
+                    job_id=claimed.id,
+                    owner_id=owner_id,
+                    worker_id=worker_id,
+                    offset=offset,
+                    total_bytes=total_bytes,
+                )
+
+            # Do not hold a database connection/transaction during network upload.
+            # Persist the encrypted session before bytes leave this worker.
             result = upload_video_resumable(
                 client=client,
                 access_token=access_token,
                 media_path=media_path,
                 candidate=candidate,
+                upload_url=resumed_upload_url,
+                acknowledged_offset=stored_upload_offset or 0,
+                on_session_created=save_session,
+                on_progress=save_progress,
             )
 
         # Persist the YouTube ID and candidate state together only after confirmed success.
@@ -308,6 +412,10 @@ def process_one_job(worker_id: str) -> bool:
                     last_error=None,
                     locked_by=None,
                     lease_expires_at=None,
+                    upload_session_ciphertext=None,
+                    upload_session_key_version=None,
+                    upload_offset=0,
+                    upload_total_bytes=None,
                 )
             )
             if job_result.rowcount != 1:
