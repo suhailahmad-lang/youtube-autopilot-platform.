@@ -5,7 +5,7 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 ## Product boundary
 
 - Supports multiple independently configured channels and both Shorts and long-form production workflows.
-- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics. Strategy-based planning, AI script drafts, on-demand source-linked YouTube topic research, analytics ingestion, and persisted owner-scoped editorial calendar events, a unified all-channel calendar view, and atomic bulk event creation, portfolio-wide editorial brief generation, concurrent dashboard-driven script draft creation for configured channels, and bounded render-worker retries with exponential backoff are implemented; owner-controlled recurring content-plan generation is implemented as a durable worker; automated live topic research, performance feedback automation, and full production-grade visual editing remain in progress.
+- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics. Strategy-based planning, AI script drafts, on-demand source-linked YouTube topic research, analytics ingestion, and persisted owner-scoped editorial calendar events, a unified all-channel calendar view, and atomic bulk event creation, portfolio-wide editorial brief generation, concurrent dashboard-driven script draft creation for configured channels, and bounded render-worker retries with exponential backoff are implemented; owner-controlled recurring content-plan generation with scheduled live YouTube topic evidence is implemented as a durable worker; automated analytics feedback and full production-grade visual editing remain in progress.
 - **Public publishing is approval-gated.** A video cannot be uploaded or scheduled for public release until an authorized owner approves that exact release candidate.
 - Provider credentials and secrets are supplied at deployment time. Never commit them to this repository.
 - External AI, media, storage, and YouTube integrations are adapters; provider quotas, costs, and availability remain real operational constraints.
@@ -186,7 +186,7 @@ Each channel can opt into recurring editorial-plan generation. The dashboard exp
 
 - `GET /channels/{channel_id}/automation` — read the current schedule (new schedules default to off).
 - `PUT /channels/{channel_id}/automation` — set `enabled` and `interval_days`.
-- The dedicated `automation-worker` claims due work through a PostgreSQL `FOR UPDATE SKIP LOCKED` lease function, writes a new owner-scoped content plan, records an audit event, and retries transient failures.
+- The dedicated `automation-worker` claims due work through a PostgreSQL `FOR UPDATE SKIP LOCKED` lease function, researches recent public YouTube videos through `YOUTUBE_DATA_API_KEY`, ranks evidence by views/day and engagement, attaches source links to review-only briefs, writes an owner-scoped content plan, records an audit event, and retries transient provider failures. If the key is not configured, it records that live research was unavailable and generates strategy-only briefs.
 - This automation creates editorial briefs only. It does not generate or approve scripts, render videos, approve releases, or publish uploads. Every video still requires explicit owner review and approval.
 - Migration `0022_channel_automation_schedules.sql` creates the schedule table, RLS policy, least-privilege worker grants, and the durable due-work claim function.
 
