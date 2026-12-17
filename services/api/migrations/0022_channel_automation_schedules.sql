@@ -24,6 +24,7 @@ CREATE POLICY channel_automation_owner_policy ON channel_automation_schedules
 GRANT SELECT, INSERT, UPDATE ON channel_automation_schedules TO youtube_api;
 GRANT SELECT, UPDATE ON channel_automation_schedules TO youtube_worker;
 GRANT SELECT ON channel_profiles TO youtube_worker;
+GRANT SELECT ON channel_analytics_snapshots TO youtube_worker;
 GRANT SELECT ON channels TO youtube_worker;
 GRANT INSERT ON content_plans TO youtube_worker;
 
