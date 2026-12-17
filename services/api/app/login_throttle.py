@@ -54,6 +54,18 @@ def consume_registration_attempt(session: Session, client_ip: str | None) -> int
         },
     ).returning(table.c.attempts)
     attempts = int(session.scalar(statement) or 0)
+    if dialect == "postgresql":
+        session.execute(
+            delete(LoginAttemptBucket).where(
+                table.c.window_started_at < func.now() - text("INTERVAL '1 day'")
+            )
+        )
+    else:
+        session.execute(
+            delete(LoginAttemptBucket).where(
+                table.c.window_started_at < func.datetime("now", "-1 day")
+            )
+        )
     session.commit()
     return attempts
 
