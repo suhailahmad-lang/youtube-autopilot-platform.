@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
 from app.config import get_settings
-from app.db.models import AuditEvent, Channel, ChannelProfile, ScriptDraftRecord
+from app.db.models import AuditEvent, Channel, ChannelProfile, ContentPlanRecord, ScriptDraftRecord
 from app.db.session import get_db_session
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
 from app.workflows.script_generation import ScriptGenerationError, generate_video_script
@@ -166,7 +166,7 @@ def create_channel_content_plan(
         default_video_format=profile.default_video_format,
     )
     briefs = build_content_briefs(strategy, count=count)
-    return [
+    items = [
         ContentBriefResponse(
             sequence=brief.sequence,
             pillar=brief.pillar,
@@ -180,6 +180,45 @@ def create_channel_content_plan(
         )
         for brief in briefs
     ]
+    record = ContentPlanRecord(
+        owner_id=user.id,
+        channel_id=channel_id,
+        items_json=[item.model_dump() for item in items],
+    )
+    db.add(record)
+    db.add(
+        AuditEvent(
+            owner_id=user.id,
+            channel_id=channel_id,
+            actor_id=str(user.id),
+            action="content_plan.generated",
+            resource_type="content_plan",
+            resource_id=str(record.id),
+            details_json={"count": len(items)},
+        )
+    )
+    db.commit()
+    return items
+
+
+@router.get("/{channel_id}/content-plan", response_model=list[ContentBriefResponse])
+def get_channel_content_plan(
+    channel_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> list[ContentBriefResponse]:
+    _channel_or_404(db, channel_id, user.id)
+    record = db.scalar(
+        select(ContentPlanRecord)
+        .where(
+            ContentPlanRecord.channel_id == channel_id,
+            ContentPlanRecord.owner_id == user.id,
+        )
+        .order_by(ContentPlanRecord.created_at.desc())
+    )
+    if record is None:
+        return []
+    return [ContentBriefResponse.model_validate(item) for item in record.items_json]
 
 
 
