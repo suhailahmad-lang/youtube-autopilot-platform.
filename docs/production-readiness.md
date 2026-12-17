@@ -16,7 +16,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [x] Responsive web dashboard, PWA manifest, Capacitor Android wrapper, and Docker Compose deployment skeleton.
 - [x] Owner-scoped YouTube Analytics sync and daily snapshots for views, watch time, average view duration, subscribers, likes, comments, and shares.
 - [x] Owner-scoped weekly analytics comparisons and directional content-performance recommendations.
-- [x] Timezone-aware editorial calendar previews and persistent owner-scoped calendar events with CRUD, soft cancellation, conflict protection, audit events, and a unified owner-scoped portfolio calendar API/dashboard view. Explicit candidate approval can link an event to a timed publish job; queued jobs stay synchronized when rescheduled or cancelled. Calendar records never bypass approval.
+- [x] Timezone-aware editorial calendar previews and persistent owner-scoped calendar events with CRUD, soft cancellation, conflict protection, audit events, and a unified owner-scoped portfolio calendar API/dashboard view with atomic multi-channel batch creation. Explicit candidate approval can link an event to a timed publish job; queued jobs stay synchronized when rescheduled or cancelled. Calendar records never bypass approval.
 - [x] On-demand, owner-scoped YouTube topic research with source-linked recent video evidence, view-velocity ranking, and engagement signals.
 - [x] CI checks for API lint/tests, web production build, Compose configuration, and database bootstrap shell syntax.
 
@@ -38,7 +38,7 @@ This checklist separates repository implementation from live infrastructure and 
 
 - [ ] Scheduled topic research, multi-query competitor analysis, deeper source verification, and policy-aware factual checks. On-demand YouTube public-video research is implemented; it requires a configured YouTube Data API key.
 - [ ] Deeper per-video and per-topic attribution for content-performance feedback. Weekly channel-level comparisons and directional recommendations are implemented.
-- [ ] Automated cross-channel scheduler orchestration and production worker deployment. Explicit approval-to-calendar-to-timed-publish-job integration is implemented; the live worker and real YouTube timing behavior still require deployment verification.
+- [ ] Automated recurring cross-channel scheduler orchestration and production worker deployment. Explicit approval-to-calendar-to-timed-publish-job integration is implemented; the live worker and real YouTube timing behavior still require deployment verification.
 - [ ] Production-grade object storage, backup/restore drills, retention policies, and media lifecycle management.
 - [ ] Email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and managed secret/key rotation.
 - [ ] Provider-side upload-session persistence and reconciliation for ambiguous network failures.
