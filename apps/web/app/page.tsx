@@ -22,6 +22,14 @@ export default function Home() {
   const [videoTitle, setVideoTitle] = useState("");
   const [videoDescription, setVideoDescription] = useState("");
   const [videoFormat, setVideoFormat] = useState<"short" | "long_form">("short");
+  const [niche, setNiche] = useState("");
+  const [targetAudience, setTargetAudience] = useState("");
+  const [primaryLanguage, setPrimaryLanguage] = useState("English");
+  const [contentPillars, setContentPillars] = useState("");
+  const [brandVoice, setBrandVoice] = useState("Clear and engaging");
+  const [defaultFormat, setDefaultFormat] = useState<"short" | "long_form" | "both">("both");
+  const [videosPerWeek, setVideosPerWeek] = useState(5);
+  const [channelTimezone, setChannelTimezone] = useState("Asia/Kolkata");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState<"overview" | "channels" | "review" | "publishing">("overview");
@@ -43,6 +51,7 @@ export default function Home() {
     if (c.length) {
       const selected = c.some((x: Channel) => x.id === activeChannel) ? activeChannel : c[0].id;
       setActiveChannel(selected);
+      await loadChannelProfile(selected);
       const all = await Promise.all(c.map((x: Channel) => request(`/channels/${x.id}/candidates`)));
       const rows = all.flat();
       const playable = await Promise.all(rows.map(async (item: Candidate) => {
@@ -66,6 +75,51 @@ export default function Home() {
 
   const pending = useMemo(() => candidates.filter(c => c.state === "in_review"), [candidates]);
   const approved = useMemo(() => jobs.filter(j => j.state === "queued" || j.state === "processing"), [jobs]);
+
+  async function loadChannelProfile(channelId: string) {
+    if (!channelId) return;
+    try {
+      const profile = await request(`/channels/${channelId}/profile`);
+      setNiche(profile.niche || "");
+      setTargetAudience(profile.target_audience || "");
+      setPrimaryLanguage(profile.primary_language || "English");
+      setContentPillars((profile.content_pillars || []).join(", "));
+      setBrandVoice(profile.brand_voice || "Clear and engaging");
+      setDefaultFormat(profile.default_video_format || "both");
+      setVideosPerWeek(profile.videos_per_week || 5);
+      setChannelTimezone(profile.timezone || "Asia/Kolkata");
+    } catch {
+      setNiche(""); setTargetAudience(""); setPrimaryLanguage("English");
+      setContentPillars(""); setBrandVoice("Clear and engaging");
+      setDefaultFormat("both"); setVideosPerWeek(5); setChannelTimezone("Asia/Kolkata");
+    }
+  }
+
+  async function saveChannelProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeChannel) return;
+    setBusy(true);
+    try {
+      await request(`/channels/${activeChannel}/profile`, {
+        method: "PUT",
+        body: JSON.stringify({
+          niche,
+          target_audience: targetAudience,
+          primary_language: primaryLanguage,
+          content_pillars: contentPillars.split(",").map(value => value.trim()).filter(Boolean),
+          brand_voice: brandVoice,
+          default_video_format: defaultFormat,
+          videos_per_week: videosPerWeek,
+          timezone: channelTimezone,
+        }),
+      });
+      setNotice("Channel strategy saved. Future production jobs can use these settings.");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not save channel strategy");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function authenticate(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setNotice("");
@@ -142,7 +196,7 @@ export default function Home() {
   <section className="main-area"><header className="topbar"><div><p className="eyebrow">YOUR CONTROL ROOM</p><h2>{tab === "overview" ? "Overview" : tab === "channels" ? "Your channels" : tab === "review" ? "Review queue" : "Publishing activity"}</h2></div><div className="top-actions"><span className="status-pill">● Approval gate on</span><button className="refresh" onClick={() => refresh().catch(e => setNotice(e.message))}>↻ Refresh</button></div></header>
   {notice && <div className="notice-bar">{notice}<button onClick={() => setNotice("")}>×</button></div>}
   {tab === "overview" && <><div className="welcome"><div><p className="eyebrow">MULTI-CHANNEL STUDIO</p><h1>Everything in sync.</h1><p className="muted">Track your channels, review finished videos and control every release.</p></div><div className="welcome-orbit">YT<span>✦</span></div></div><div className="stats-grid"><Stat label="Connected channels" value={channels.length} hint="Across your workspace"/><Stat label="Awaiting review" value={pending.length} hint="Your approval needed"/><Stat label="Queued to publish" value={approved.length} hint="Approved release jobs"/><Stat label="Total candidates" value={candidates.length} hint="All production stages"/></div><div className="content-grid"><section className="panel"><div className="panel-head"><div><h3>Channel portfolio</h3><p className="muted">Your connected YouTube channels</p></div><button className="subtle-button" onClick={() => setTab("channels")}>Manage →</button></div>{channels.length ? channels.slice(0,5).map(c => <div className="channel-row" key={c.id}><div className="channel-avatar">▶</div><div className="grow"><strong>{c.display_name}</strong><small>{c.youtube_channel_id}</small></div><span className="connected">{c.status}</span></div>) : <Empty text="No channels connected yet. Add your first channel to get started."/>}</section><section className="panel"><div className="panel-head"><div><h3>Needs your attention</h3><p className="muted">Videos waiting for your decision</p></div><span className="count">{pending.length}</span></div>{pending.slice(0,4).map(c => <div className="mini-row" key={c.id}><div className="video-icon">▣</div><div className="grow"><strong>{c.title}</strong><small>{c.video_format === "short" ? "Short" : "Long-form"} · v{c.version}</small></div><button className="subtle-button" onClick={() => setTab("review")}>Review</button></div>)}{!pending.length && <Empty text="You're all caught up. New review requests will appear here."/>}</section></div></>}
-  {tab === "channels" && <><section className="panel add-panel"><div className="panel-head"><div><h3>Prepare a video for review</h3><p className="muted">Upload MP4, MOV or WebM. New videos stay private and wait for your approval.</p></div></div><form className="video-form" onSubmit={uploadForReview}><label>Destination channel<select required value={activeChannel} onChange={e => setActiveChannel(e.target.value)}><option value="">Select a channel</option>{channels.map(ch => <option key={ch.id} value={ch.id}>{ch.display_name}</option>)}</select></label><div className="video-form-grid"><label>Video title<input required maxLength={100} value={videoTitle} onChange={e => setVideoTitle(e.target.value)} placeholder="Enter the video title"/></label><label>Format<select value={videoFormat} onChange={e => setVideoFormat(e.target.value as "short" | "long_form")}><option value="short">YouTube Short</option><option value="long_form">Long-form video</option></select></label></div><label>Description<textarea rows={3} maxLength={5000} value={videoDescription} onChange={e => setVideoDescription(e.target.value)} placeholder="Video description and context"/></label><label>Video file<input type="file" accept="video/mp4,video/quicktime,video/webm" required onChange={e => setVideoFile(e.target.files?.[0] || null)}/></label><button disabled={busy || !channels.length}>{busy ? "Uploading…" : "Upload & submit for review"}</button></form></section><section className="panel add-panel"><div className="panel-head"><div><h3>Connect a channel</h3><p className="muted">Authorize Google to securely connect your YouTube account.</p></div><button disabled={busy} onClick={connectYoutube}>Connect with YouTube</button></div><form className="channel-form" onSubmit={addChannel}><label>Channel display name<input required value={channelName} onChange={e => setChannelName(e.target.value)} placeholder="My YouTube Channel"/></label><label>YouTube channel ID<input required value={youtubeId} onChange={e => setYoutubeId(e.target.value)} placeholder="UC…"/></label><button disabled={busy}>Add channel</button></form></section><section className="panel"><h3>All channels <span className="count">{channels.length}</span></h3>{channels.map(c => <div className="channel-row" key={c.id}><div className="channel-avatar">▶</div><div className="grow"><strong>{c.display_name}</strong><small>{c.youtube_channel_id}</small></div><span className="connected">{c.status}</span></div>)}{!channels.length && <Empty text="Your channel portfolio is empty."/>}</section></>}
+  {tab === "channels" && <><section className="panel add-panel"><div className="panel-head"><div><h3>Channel niche & content strategy</h3><p className="muted">Set the direction once. Production agents will use this profile when the automated content pipeline is connected.</p></div></div><form className="video-form" onSubmit={saveChannelProfile}><label>Channel<select required value={activeChannel} onChange={e => { setActiveChannel(e.target.value); loadChannelProfile(e.target.value); }}><option value="">Select a channel</option>{channels.map(ch => <option key={ch.id} value={ch.id}>{ch.display_name}</option>)}</select></label><div className="video-form-grid"><label>Niche<input required minLength={2} maxLength={160} value={niche} onChange={e => setNiche(e.target.value)} placeholder="e.g. science explained"/></label><label>Primary language<input required maxLength={64} value={primaryLanguage} onChange={e => setPrimaryLanguage(e.target.value)} placeholder="English"/></label></div><label>Target audience<input maxLength={2000} value={targetAudience} onChange={e => setTargetAudience(e.target.value)} placeholder="Who should these videos help or entertain?"/></label><label>Content pillars (comma separated)<textarea rows={2} value={contentPillars} onChange={e => setContentPillars(e.target.value)} placeholder="Space, everyday science, discoveries"/></label><div className="video-form-grid"><label>Brand voice<input maxLength={120} value={brandVoice} onChange={e => setBrandVoice(e.target.value)} placeholder="Clear, curious, story-led"/></label><label>Default formats<select value={defaultFormat} onChange={e => setDefaultFormat(e.target.value as "short" | "long_form" | "both")}><option value="both">Shorts + long-form</option><option value="short">Shorts</option><option value="long_form">Long-form</option></select></label></div><div className="video-form-grid"><label>Videos per week<input type="number" min={1} max={21} value={videosPerWeek} onChange={e => setVideosPerWeek(Number(e.target.value))}/></label><label>Publishing timezone<input value={channelTimezone} onChange={e => setChannelTimezone(e.target.value)} placeholder="Asia/Kolkata"/></label></div><button disabled={busy || !activeChannel}>{busy ? "Saving…" : "Save channel strategy"}</button></form></section><section className="panel add-panel"><div className="panel-head"><div><h3>Prepare a video for review</h3><p className="muted">Upload MP4, MOV or WebM. New videos stay private and wait for your approval.</p></div></div><form className="video-form" onSubmit={uploadForReview}><label>Destination channel<select required value={activeChannel} onChange={e => { setActiveChannel(e.target.value); loadChannelProfile(e.target.value); }}><option value="">Select a channel</option>{channels.map(ch => <option key={ch.id} value={ch.id}>{ch.display_name}</option>)}</select></label><div className="video-form-grid"><label>Video title<input required maxLength={100} value={videoTitle} onChange={e => setVideoTitle(e.target.value)} placeholder="Enter the video title"/></label><label>Format<select value={videoFormat} onChange={e => setVideoFormat(e.target.value as "short" | "long_form")}><option value="short">YouTube Short</option><option value="long_form">Long-form video</option></select></label></div><label>Description<textarea rows={3} maxLength={5000} value={videoDescription} onChange={e => setVideoDescription(e.target.value)} placeholder="Video description and context"/></label><label>Video file<input type="file" accept="video/mp4,video/quicktime,video/webm" required onChange={e => setVideoFile(e.target.files?.[0] || null)}/></label><button disabled={busy || !channels.length}>{busy ? "Uploading…" : "Upload & submit for review"}</button></form></section><section className="panel add-panel"><div className="panel-head"><div><h3>Connect a channel</h3><p className="muted">Authorize Google to securely connect your YouTube account.</p></div><button disabled={busy} onClick={connectYoutube}>Connect with YouTube</button></div><form className="channel-form" onSubmit={addChannel}><label>Channel display name<input required value={channelName} onChange={e => setChannelName(e.target.value)} placeholder="My YouTube Channel"/></label><label>YouTube channel ID<input required value={youtubeId} onChange={e => setYoutubeId(e.target.value)} placeholder="UC…"/></label><button disabled={busy}>Add channel</button></form></section><section className="panel"><h3>All channels <span className="count">{channels.length}</span></h3>{channels.map(c => <div className="channel-row" key={c.id}><div className="channel-avatar">▶</div><div className="grow"><strong>{c.display_name}</strong><small>{c.youtube_channel_id}</small></div><span className="connected">{c.status}</span></div>)}{!channels.length && <Empty text="Your channel portfolio is empty."/>}</section></>}
   {tab === "review" && <section className="panel"><div className="panel-head"><div><h3>Approval inbox</h3><p className="muted">Only the exact version you approve can enter the publishing queue.</p></div><span className="count">{pending.length} pending</span></div>{pending.map(c => <article className="review-card" key={c.id}><div className="review-top"><span className="format-tag">{c.video_format === "short" ? "SHORTS" : "LONG-FORM"} · VERSION {c.version}</span><span className="review-state">AWAITING REVIEW</span></div><h3>{c.title}</h3>{c.media_url ? <video className="review-video" controls playsInline preload="metadata" src={`${API}${c.media_url}`}/> : <p className="tiny">Video preview is unavailable. Refresh the review queue to request a new secure preview link.</p>}<p className="muted description">{c.description || "No description supplied."}</p><p className="tiny">Asset key: {c.media_object_key}</p><div className="hash">SHA-256 · {c.content_sha256}</div><div className="review-actions"><button className="danger-button" disabled={busy} onClick={() => review(c,"rejected")}>Reject</button><button disabled={busy} onClick={() => review(c,"approved")}>Approve & queue</button></div></article>)}{!pending.length && <Empty text="No videos are waiting for approval right now."/>}</section>}
   {tab === "publishing" && <section className="panel"><div className="panel-head"><div><h3>Publishing queue</h3><p className="muted">Approval creates a durable job. Upload requires a live worker deployment.</p></div><span className="count">{jobs.length} jobs</span></div>{jobs.map(j => <div className="job-row" key={j.id}><div className="job-icon">↗</div><div className="grow"><strong>{j.youtube_video_id ? "YouTube video published" : "Video release job"}</strong><small>Version {j.candidate_version} · {new Date(j.scheduled_at).toLocaleString()}</small></div><span className={j.state === "succeeded" ? "connected" : "job-state"}>{j.state}</span></div>)}{!jobs.length && <Empty text="No publishing jobs yet. Approve a reviewed video to queue it."/>}</section>}
   <footer>YOUTUBE AUTOPILOT <span>Human approval required before publishing</span></footer></section></main>;
