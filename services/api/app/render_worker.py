@@ -178,19 +178,41 @@ def process_one_job() -> bool:
     try:
         if not all((settings.tts_provider_base_url, settings.tts_provider_model, settings.tts_provider_voice)) or not settings.tts_provider_api_key or not settings.tts_provider_api_key.get_secret_value().strip():
             raise RuntimeError("TTS provider is not configured; set TTS_PROVIDER_BASE_URL, TTS_PROVIDER_API_KEY, TTS_PROVIDER_MODEL and TTS_PROVIDER_VOICE")
+        if not all((settings.visual_provider_base_url, settings.visual_provider_model)) or not settings.visual_provider_api_key or not settings.visual_provider_api_key.get_secret_value().strip():
+            raise RuntimeError("Visual provider is not configured; set VISUAL_PROVIDER_BASE_URL, VISUAL_PROVIDER_API_KEY and VISUAL_PROVIDER_MODEL")
         narration = snapshot.get("narration")
         if not isinstance(narration, str) or not narration.strip():
             narration = " ".join(_scene_texts(snapshot))
-        narration_file = output.with_suffix(".mp3")
-        with httpx.Client() as client:
-            generate_narration_audio(
-                client=client, base_url=settings.tts_provider_base_url,
-                api_key=settings.tts_provider_api_key.get_secret_value(),
-                model=settings.tts_provider_model, voice=settings.tts_provider_voice,
-                text=narration, destination=narration_file,
+        scene_prompts = [
+            scene.get("visual_direction")
+            for scene in snapshot.get("scenes", [])
+            if isinstance(scene, dict) and isinstance(scene.get("visual_direction"), str) and scene["visual_direction"].strip()
+        ]
+        if not scene_prompts:
+            raise RuntimeError("Approved script contains no scene visual directions")
+        with tempfile.TemporaryDirectory(prefix="yt-assets-") as asset_dir:
+            asset_root = Path(asset_dir)
+            narration_file = asset_root / "narration.mp3"
+            scene_images = [asset_root / f"scene-{index:03d}.png" for index in range(len(scene_prompts))]
+            with httpx.Client() as client:
+                generate_narration_audio(
+                    client=client, base_url=settings.tts_provider_base_url,
+                    api_key=settings.tts_provider_api_key.get_secret_value(),
+                    model=settings.tts_provider_model, voice=settings.tts_provider_voice,
+                    text=narration, destination=narration_file,
+                )
+                for prompt, image_path in zip(scene_prompts, scene_images, strict=True):
+                    generate_scene_image(
+                        client=client, base_url=settings.visual_provider_base_url,
+                        api_key=settings.visual_provider_api_key.get_secret_value(),
+                        model=settings.visual_provider_model, prompt=prompt,
+                        destination=image_path,
+                    )
+            render_storyboard(
+                snapshot, output,
+                str(snapshot.get("video_format") or snapshot.get("format") or "short"),
+                narration_audio=narration_file, scene_images=scene_images,
             )
-        render_storyboard(snapshot, output, str(snapshot.get("video_format") or snapshot.get("format") or "short"), narration_audio=narration_file)
-        narration_file.unlink(missing_ok=True)
         with _session_factory() as db:
             _set_owner_context(db, owner_id)
             current = db.scalar(
