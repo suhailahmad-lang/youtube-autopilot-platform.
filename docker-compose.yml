@@ -6,8 +6,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-youtube_autopilot}
-      APP_DB_USER: ${APP_DB_USER:-youtube_app}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./db/init/01-runtime-role.sh:/docker-entrypoint-initdb.d/01-runtime-role.sh:ro
@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
     env_file: .env.production
     environment:
-      DATABASE_URL: postgresql+psycopg://${APP_DB_USER:-youtube_app}:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-youtube_autopilot}
+      DATABASE_URL: postgresql+psycopg://youtube_api:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-youtube_autopilot}
       MEDIA_STORAGE_ROOT: /var/lib/youtube-autopilot/media
     volumes:
       - media_data:/var/lib/youtube-autopilot/media
@@ -42,7 +42,7 @@ services:
     restart: unless-stopped
     env_file: .env.production
     environment:
-      DATABASE_URL: postgresql+psycopg://${APP_DB_USER:-youtube_app}:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-youtube_autopilot}
+      DATABASE_URL: postgresql+psycopg://youtube_worker:${WORKER_DB_PASSWORD}@db:5432/${POSTGRES_DB:-youtube_autopilot}
       MEDIA_STORAGE_ROOT: /var/lib/youtube-autopilot/media
     volumes:
       - media_data:/var/lib/youtube-autopilot/media
