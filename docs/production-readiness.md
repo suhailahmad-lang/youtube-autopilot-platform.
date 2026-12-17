@@ -27,7 +27,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Provision server infrastructure, DNS, TLS reverse proxy, persistent storage, PostgreSQL backups, monitoring, and alerting.
 - [ ] Set unique production secrets and provider credentials outside Git.
 - [ ] Register the exact Google OAuth redirect URI and configure YouTube Data API access.
-- [ ] Apply database migrations 0001–0018 to a real PostgreSQL database as its administrator.
+- [ ] Apply database migrations 0001–0019 to a real PostgreSQL database as its administrator.
 - [ ] Verify database roles, RLS policies, grants, and claim/recovery functions against PostgreSQL; CI API tests do not replace this verification.
 - [ ] Verify the API, publishing worker, and render worker start and remain healthy against the deployed database and persistent media volume.
 - [ ] Configure the reverse proxy to stream large request bodies and permit the configured upload size.
@@ -45,7 +45,8 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and managed secret/key rotation.
 - [x] Detect ambiguous YouTube upload outcomes (lost response, timeout, or server error) and pause automatic retries in `reconciliation_required` to prevent duplicate uploads.
 - [x] Owner-scoped manual reconciliation endpoint and dashboard controls: verify an existing YouTube video ID to mark the job published, or explicitly confirm absence before re-queueing; both decisions are audited and duplicate reconciliation is rejected.
-- [ ] Persist provider resumable-session state and automate remote session/status reconciliation before requiring manual intervention.
+- [x] Persist Google resumable-upload session URLs encrypted with AES-256-GCM, bound to the publish-job ID, before sending media bytes; persist only server-acknowledged offsets and query Google's authoritative session range after worker restart.
+- [ ] Verify session-expiry handling and restart recovery with a real Google test upload; expired or missing remote sessions remain paused for manual reconciliation rather than creating a duplicate video.
 - [ ] Real-device Android testing and signed release packaging.
 
 A green CI run verifies code-level checks only. It does not mean a production service, live Google integration, public website, or APK has been deployed.
