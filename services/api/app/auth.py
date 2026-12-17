@@ -94,7 +94,10 @@ def _unauthorized() -> HTTPException:
 def register(payload: Credentials, request: Request, background_tasks: BackgroundTasks, db: Annotated[Session, Depends(get_db_session)]):
     from app.config import get_settings
 
-    client_ip = get_client_ip(request, get_settings().trusted_proxy_ips)
+    settings = get_settings()
+    if not all((settings.smtp_host, settings.smtp_from_email, settings.web_app_url)):
+        raise HTTPException(status_code=503, detail="Account email verification is not configured")
+    client_ip = get_client_ip(request, settings.trusted_proxy_ips)
     registration_attempts = consume_registration_attempt(db, client_ip)
     if registration_attempts > MAX_REGISTRATION_ATTEMPTS_PER_IP:
         raise HTTPException(
@@ -118,17 +121,15 @@ def register(payload: Credentials, request: Request, background_tasks: Backgroun
             detail="An account with this email already exists",
         ) from None
     db.refresh(user)
-    settings = get_settings()
-    if settings.smtp_host and settings.smtp_from_email and settings.web_app_url:
-        now = datetime.now(timezone.utc)
-        raw_token = secrets.token_urlsafe(32)
-        db.add(EmailVerificationToken(
-            user_id=user.id,
-            token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
-            expires_at=now + timedelta(minutes=settings.email_verification_ttl_minutes),
-        ))
-        db.commit()
-        background_tasks.add_task(_deliver_email_verification, user.email, raw_token)
+    now = datetime.now(timezone.utc)
+    raw_token = secrets.token_urlsafe(32)
+    db.add(EmailVerificationToken(
+        user_id=user.id,
+        token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+        expires_at=now + timedelta(minutes=settings.email_verification_ttl_minutes),
+    ))
+    db.commit()
+    background_tasks.add_task(_deliver_email_verification, user.email, raw_token)
     return UserResponse(id=user.id, email=user.email)
 
 
