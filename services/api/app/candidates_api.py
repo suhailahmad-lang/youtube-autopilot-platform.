@@ -2,6 +2,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -344,7 +345,10 @@ def review_candidate(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Available calendar event not found for this channel",
             )
-        if calendar_event.scheduled_at <= datetime.now(timezone.utc):
+        event_time = calendar_event.scheduled_at
+        if event_time.tzinfo is None:
+            event_time = event_time.replace(tzinfo=ZoneInfo(calendar_event.timezone))
+        if event_time <= datetime.now(timezone.utc):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="The selected calendar event is in the past",
