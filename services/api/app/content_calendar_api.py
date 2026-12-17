@@ -285,7 +285,6 @@ def update_calendar_event(
     changes = payload.model_dump(exclude_unset=True)
     if any(value is None for value in changes.values()):
         raise HTTPException(status_code=422, detail="Calendar event fields cannot be null")
-    target_scheduled_at = changes.get("scheduled_at", event.scheduled_at)
     target_timezone = changes.get("timezone", event.timezone)
     target_format = changes.get("format", event.format)
     _validate_event_fields(changes.get("scheduled_at"), target_timezone, target_format)
