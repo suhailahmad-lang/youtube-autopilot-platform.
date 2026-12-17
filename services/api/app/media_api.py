@@ -35,15 +35,15 @@ def _media_signature(candidate_id: UUID, owner_id: UUID, expires: int) -> str:
 
 
 def _safe_media_path(object_key: str) -> Path:
-    root = Path(get_settings().media_storage_root).resolve(strict=True)
     if not object_key or object_key.startswith("/") or "\\" in object_key:
         raise HTTPException(status_code=404, detail="Media asset not found")
     if any(part in {"", ".", ".."} for part in object_key.split("/")):
         raise HTTPException(status_code=404, detail="Media asset not found")
-    path = (root / object_key).resolve(strict=True)
     try:
+        root = Path(get_settings().media_storage_root).resolve(strict=True)
+        path = (root / object_key).resolve(strict=True)
         path.relative_to(root)
-    except ValueError:
+    except (OSError, ValueError):
         raise HTTPException(status_code=404, detail="Media asset not found") from None
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Media asset not found")
@@ -204,7 +204,12 @@ async def upload_channel_media(
             details_json={"content_type": content_type, "size_bytes": total},
         )
     )
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        destination.unlink(missing_ok=True)
+        raise
     return MediaUploadResponse(
         media_object_key=object_key,
         content_type=content_type,
