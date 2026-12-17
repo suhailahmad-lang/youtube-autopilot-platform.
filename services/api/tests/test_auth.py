@@ -64,6 +64,13 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
             assert profile.status_code == 200
             assert profile.json() == account
 
+            unknown_account = client.post(
+                "/auth/login",
+                json={"email": "unknown@example.com", "password": "a-secure-test-password"},
+            )
+            assert unknown_account.status_code == 401
+            assert unknown_account.json()["detail"] == "Invalid authentication credentials"
+
             unauthenticated = client.get("/auth/me")
             assert unauthenticated.status_code == 401
     finally:
