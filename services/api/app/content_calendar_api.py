@@ -7,10 +7,11 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
-from app.db.models import Channel, ChannelProfile, ContentPlanRecord
+from app.db.models import CalendarEventRecord, Channel, ChannelProfile, ContentPlanRecord
 from app.db.session import get_db_session, set_owner_context
 from app.workflows.content_calendar import build_calendar_slots
 from app.workflows.content_planning import ChannelStrategy, ContentBrief, build_content_briefs
@@ -119,3 +120,154 @@ def preview_channel_calendar(
             "your explicit approval before a publishing job can be created."
         ),
     )
+
+
+class CalendarEventCreate(BaseModel):
+    scheduled_at: datetime
+    timezone: str
+    working_title: str
+    pillar: str = "General"
+    format: str
+
+
+class CalendarEventUpdate(BaseModel):
+    scheduled_at: datetime | None = None
+    timezone: str | None = None
+    working_title: str | None = None
+    pillar: str | None = None
+    format: str | None = None
+
+
+class CalendarEventResponse(BaseModel):
+    id: UUID
+    channel_id: UUID
+    scheduled_at: datetime
+    timezone: str
+    working_title: str
+    pillar: str
+    format: str
+    status: str
+
+
+def _validate_event_fields(scheduled_at: datetime | None, timezone_name: str | None, video_format: str | None) -> None:
+    if scheduled_at is not None and scheduled_at.tzinfo is None:
+        raise HTTPException(status_code=422, detail="scheduled_at must include a timezone offset")
+    if timezone_name is not None:
+        try:
+            ZoneInfo(timezone_name)
+        except (KeyError, ValueError):
+            raise HTTPException(status_code=422, detail="Unknown IANA timezone") from None
+    if video_format is not None and video_format not in {"short", "long_form"}:
+        raise HTTPException(status_code=422, detail="format must be short or long_form")
+
+
+def _owned_channel(db: Session, channel_id: UUID, owner_id: UUID) -> Channel:
+    channel = db.scalar(select(Channel).where(Channel.id == channel_id, Channel.owner_id == owner_id))
+    if channel is None:
+        raise HTTPException(status_code=404, detail="Channel not found")
+    return channel
+
+
+@router.get("/{channel_id}/calendar/events", response_model=list[CalendarEventResponse])
+def list_calendar_events(
+    channel_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> list[CalendarEventRecord]:
+    set_owner_context(db, user.id)
+    _owned_channel(db, channel_id, user.id)
+    return list(db.scalars(
+        select(CalendarEventRecord)
+        .where(CalendarEventRecord.channel_id == channel_id, CalendarEventRecord.owner_id == user.id)
+        .order_by(CalendarEventRecord.scheduled_at)
+    ))
+
+
+@router.post("/{channel_id}/calendar/events", response_model=CalendarEventResponse, status_code=201)
+def create_calendar_event(
+    channel_id: UUID,
+    payload: CalendarEventCreate,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> CalendarEventRecord:
+    set_owner_context(db, user.id)
+    _owned_channel(db, channel_id, user.id)
+    _validate_event_fields(payload.scheduled_at, payload.timezone, payload.format)
+    event = CalendarEventRecord(
+        owner_id=user.id,
+        channel_id=channel_id,
+        scheduled_at=payload.scheduled_at,
+        timezone=payload.timezone,
+        working_title=payload.working_title.strip(),
+        pillar=payload.pillar.strip() or "General",
+        format=payload.format,
+        status="planned",
+    )
+    if not event.working_title:
+        raise HTTPException(status_code=422, detail="working_title cannot be empty")
+    db.add(event)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This channel already has an event at that time") from None
+    db.refresh(event)
+    return event
+
+
+@router.patch("/{channel_id}/calendar/events/{event_id}", response_model=CalendarEventResponse)
+def update_calendar_event(
+    channel_id: UUID,
+    event_id: UUID,
+    payload: CalendarEventUpdate,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> CalendarEventRecord:
+    set_owner_context(db, user.id)
+    _owned_channel(db, channel_id, user.id)
+    event = db.scalar(select(CalendarEventRecord).where(
+        CalendarEventRecord.id == event_id,
+        CalendarEventRecord.channel_id == channel_id,
+        CalendarEventRecord.owner_id == user.id,
+    ))
+    if event is None or event.status == "cancelled":
+        raise HTTPException(status_code=404, detail="Calendar event not found")
+    changes = payload.model_dump(exclude_unset=True)
+    _validate_event_fields(changes.get("scheduled_at"), changes.get("timezone"), changes.get("format"))
+    if "working_title" in changes:
+        changes["working_title"] = changes["working_title"].strip()
+        if not changes["working_title"]:
+            raise HTTPException(status_code=422, detail="working_title cannot be empty")
+    if "pillar" in changes:
+        changes["pillar"] = changes["pillar"].strip() or "General"
+    for key, value in changes.items():
+        setattr(event, key, value)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This channel already has an event at that time") from None
+    db.refresh(event)
+    return event
+
+
+@router.delete("/{channel_id}/calendar/events/{event_id}", response_model=CalendarEventResponse)
+def cancel_calendar_event(
+    channel_id: UUID,
+    event_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> CalendarEventRecord:
+    set_owner_context(db, user.id)
+    _owned_channel(db, channel_id, user.id)
+    event = db.scalar(select(CalendarEventRecord).where(
+        CalendarEventRecord.id == event_id,
+        CalendarEventRecord.channel_id == channel_id,
+        CalendarEventRecord.owner_id == user.id,
+    ))
+    if event is None:
+        raise HTTPException(status_code=404, detail="Calendar event not found")
+    event.status = "cancelled"
+    db.commit()
+    db.refresh(event)
+    return event
