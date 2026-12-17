@@ -89,8 +89,35 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
             assert submitted.status_code == 200
             assert submitted.json()["state"] == CandidateState.IN_REVIEW.value
 
-            reviewed = client.post(
+            changes_requested = client.post(
                 f"/candidates/{candidate['id']}/review",
+                json={"decision": "changes_requested", "note": "Please revise the opening"},
+            )
+            assert changes_requested.status_code == 200
+            assert changes_requested.json()["state"] == CandidateState.CHANGES_REQUESTED.value
+
+            revision = client.post(
+                f"/candidates/{candidate['id']}/revisions",
+                json={
+                    "video_format": "short",
+                    "title": "A revised video",
+                    "description": "Updated description",
+                    "media_object_key": "media/owner/video-002.mp4",
+                    "metadata_json": {"language": "en", "tags": ["revised"]},
+                },
+            )
+            assert revision.status_code == 201
+            revised_candidate = revision.json()
+            assert revised_candidate["version"] == 2
+            assert revised_candidate["state"] == CandidateState.DRAFT.value
+            assert revised_candidate["content_sha256"] != candidate["content_sha256"]
+
+            submitted_revision = client.post(
+                f"/candidates/{revised_candidate['id']}/submit"
+            )
+            assert submitted_revision.status_code == 200
+            reviewed = client.post(
+                f"/candidates/{revised_candidate['id']}/review",
                 json={"decision": "approved", "note": "Reviewed and approved"},
             )
             assert reviewed.status_code == 200
@@ -99,16 +126,16 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
             with factory() as session:
                 approval = session.scalar(select(ReleaseApprovalRecord))
                 assert approval is not None
-                assert approval.candidate_version == candidate["version"]
-                assert approval.content_sha256 == candidate["content_sha256"]
+                assert approval.candidate_version == revised_candidate["version"]
+                assert approval.content_sha256 == revised_candidate["content_sha256"]
                 assert approval.reviewer_owner_id == owner_id
                 assert approval.decision == "approved"
-                assert session.scalar(select(AuditEvent).where(
-                    AuditEvent.action == "candidate.approved"
-                )) is not None
+                assert session.scalar(
+                    select(AuditEvent).where(AuditEvent.action == "candidate.approved")
+                ) is not None
 
             duplicate_review = client.post(
-                f"/candidates/{candidate['id']}/review",
+                f"/candidates/{revised_candidate['id']}/review",
                 json={"decision": "approved"},
             )
             assert duplicate_review.status_code == 409
@@ -125,6 +152,16 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
 
             foreign_candidate = client.get(f"/candidates/{uuid4()}")
             assert foreign_candidate.status_code == 404
+
+            invalid_media_key = client.post(
+                f"/channels/{channel_id}/candidates",
+                json={
+                    "video_format": "short",
+                    "title": "Unsafe object key",
+                    "media_object_key": "../outside/video.mp4",
+                },
+            )
+            assert invalid_media_key.status_code == 422
     finally:
         main.app.dependency_overrides.clear()
         engine.dispose()
