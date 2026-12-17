@@ -113,7 +113,7 @@ export default function Home() {
           timezone: channelTimezone,
         }),
       });
-      setNotice("Channel strategy saved. Future production jobs can use these settings.");
+      setNotice("Channel strategy saved. These settings are stored for the content pipeline.");
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not save channel strategy");
     } finally {
