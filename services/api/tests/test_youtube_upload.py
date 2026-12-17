@@ -225,7 +225,10 @@ def test_upload_network_timeout_pauses_for_reconciliation(tmp_path: Path):
     media.write_bytes(b"video bytes")
     client = FakeHttpClient(
         [
-            FakeResponse(200, headers={"Location": "https://www.googleapis.com/upload/session/uncertain"}),
+            FakeResponse(
+                200,
+                headers={"Location": "https://www.googleapis.com/upload/session/uncertain"},
+            ),
             httpx.ReadTimeout("connection closed after request"),
         ]
     )
