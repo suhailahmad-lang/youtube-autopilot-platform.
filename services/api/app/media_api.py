@@ -161,6 +161,7 @@ async def upload_channel_media(
     temporary_path: Path | None = None
     total = 0
     header = b""
+    media_digest = hashlib.sha256()
     try:
         with tempfile.NamedTemporaryFile(
             mode="wb", prefix=".upload-", suffix=".part", dir=resolved_dir, delete=False
@@ -172,6 +173,7 @@ async def upload_channel_media(
                     raise HTTPException(status_code=413, detail="Video exceeds the configured upload limit")
                 if len(header) < 32:
                     header += chunk[: 32 - len(header)]
+                media_digest.update(chunk)
                 temporary.write(chunk)
             temporary.flush()
             os.fsync(temporary.fileno())
@@ -207,4 +209,5 @@ async def upload_channel_media(
         media_object_key=object_key,
         content_type=content_type,
         size_bytes=total,
+        media_sha256=media_digest.hexdigest(),
     )
