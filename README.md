@@ -70,7 +70,7 @@ The API now includes:
 
 Apply `services/api/migrations/0002_authentication.sql` after the initial schema migration. Set a unique random `APP_SECRET_KEY` of at least 32 bytes and keep it in the deployment secret manager, never in Git.
 
-This is the authentication foundation, not a complete public account-security program yet. Before internet-facing launch, add email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and managed secret/key custody. Separate non-superuser `youtube_api` and `youtube_worker` roles are provisioned by the deployment bootstrap and receive different table privileges. The API must be deployed behind TLS and an abuse-protection layer.
+This is the authentication foundation, not a complete public account-security program yet. Before internet-facing launch, add email verification, password reset, registration abuse controls, refresh-token rotation/revocation, and managed secret/key custody. Login throttling is implemented in migration `0024_login_attempt_throttling.sql`; apply it with the ordered migration runner. Separate non-superuser `youtube_api` and `youtube_worker` roles are provisioned by the deployment bootstrap and receive different table privileges. The API must be deployed behind TLS and an abuse-protection layer.
 
 ## YouTube OAuth connection
 
