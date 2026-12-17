@@ -1,0 +1,96 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+type Channel = { id: string; youtube_channel_id: string; display_name: string; status: string };
+type Candidate = { id: string; channel_id: string; version: number; video_format: string; state: string; title: string; description: string; media_object_key: string; content_sha256: string; publish_job_id?: string | null };
+type Job = { id: string; candidate_id: string; channel_id: string; candidate_version: number; state: string; scheduled_at: string; attempt_count: number; youtube_video_id?: string | null };
+const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+export default function Home() {
+  const [token, setToken] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [activeChannel, setActiveChannel] = useState("");
+  const [channelName, setChannelName] = useState("");
+  const [youtubeId, setYoutubeId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [tab, setTab] = useState<"overview" | "channels" | "review" | "publishing">("overview");
+
+  const request = useCallback(async (path: string, init: RequestInit = {}) => {
+    const response = await fetch(`${API}${path}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers },
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || `Request failed (${response.status})`);
+    return data;
+  }, [token]);
+
+  const refresh = useCallback(async () => {
+    if (!token) return;
+    const [c, j] = await Promise.all([request("/channels"), request("/publish-jobs")]);
+    setChannels(c); setJobs(j);
+    if (c.length) {
+      const selected = c.some((x: Channel) => x.id === activeChannel) ? activeChannel : c[0].id;
+      setActiveChannel(selected);
+      const all = await Promise.all(c.map((x: Channel) => request(`/channels/${x.id}/candidates`)));
+      setCandidates(all.flat());
+    } else { setCandidates([]); setActiveChannel(""); }
+  }, [token, request, activeChannel]);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("yt-autopilot-token");
+    if (saved) setToken(saved);
+  }, []);
+  useEffect(() => { if (token) refresh().catch(e => setNotice(e.message)); }, [token, refresh]);
+
+  const pending = useMemo(() => candidates.filter(c => c.state === "in_review"), [candidates]);
+  const approved = useMemo(() => jobs.filter(j => j.state === "queued" || j.state === "leased"), [jobs]);
+
+  async function authenticate(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setNotice("");
+    try {
+      const data = await request(mode === "login" ? "/auth/login" : "/auth/register", { method: "POST", body: JSON.stringify({ email, password }) });
+      if (mode === "register") { setMode("login"); setNotice("Account created. Please sign in."); }
+      else { window.localStorage.setItem("yt-autopilot-token", data.access_token); setToken(data.access_token); }
+    } catch (err) { setNotice(err instanceof Error ? err.message : "Authentication failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function addChannel(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true);
+    try { await request("/channels", { method: "POST", body: JSON.stringify({ display_name: channelName, youtube_channel_id: youtubeId }) }); setChannelName(""); setYoutubeId(""); await refresh(); setNotice("Channel added."); }
+    catch (err) { setNotice(err instanceof Error ? err.message : "Could not add channel"); }
+    finally { setBusy(false); }
+  }
+
+  async function review(candidate: Candidate, decision: "approved" | "rejected") {
+    if (decision === "approved" && !window.confirm("Approve this exact video version for publishing? The queued worker may upload it after approval.")) return;
+    setBusy(true);
+    try { await request(`/candidates/${candidate.id}/review`, { method: "POST", body: JSON.stringify({ decision }) }); await refresh(); setNotice(decision === "approved" ? "Approved. Publishing job queued." : "Candidate rejected."); }
+    catch (err) { setNotice(err instanceof Error ? err.message : "Review failed"); }
+    finally { setBusy(false); }
+  }
+
+  function logout() { window.localStorage.removeItem("yt-autopilot-token"); setToken(""); setChannels([]); setCandidates([]); setJobs([]); }
+
+  if (!token) return <main className="auth-shell"><div className="auth-card"><div className="brand-mark">▶</div><p className="eyebrow">CREATOR OPERATIONS</p><h1>YouTube Autopilot</h1><p className="muted">Your channels. One command centre.</p><form onSubmit={authenticate} className="stack"><label>Email<input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label><label>Password<input type="password" required minLength={mode === "register" ? 12 : 1} value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "register" ? "At least 12 characters" : "Your password"} /></label><button disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button></form><button className="text-button" onClick={() => setMode(mode === "login" ? "register" : "login")}>{mode === "login" ? "New here? Create account" : "Already registered? Sign in"}</button>{notice && <p className="notice">{notice}</p>}<p className="tiny">Connect your API deployment using NEXT_PUBLIC_API_URL.</p></div></main>;
+
+  return <main className="app-shell"><aside className="sidebar"><div className="brand"><span className="brand-mark small">▶</span><span>YouTube<br/>Autopilot</span></div><div className="workspace-label">WORKSPACE</div><nav>{(["overview","channels","review","publishing"] as const).map(item => <button key={item} className={tab === item ? "nav-item active" : "nav-item"} onClick={() => setTab(item)}><span>{({overview:"◫",channels:"▣",review:"✓",publishing:"↗"})[item]}</span>{item[0].toUpperCase()+item.slice(1)}{item === "review" && pending.length > 0 && <b>{pending.length}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="online-dot"/> API workspace <button className="logout" onClick={logout}>Sign out</button></div></aside>
+  <section className="main-area"><header className="topbar"><div><p className="eyebrow">YOUR CONTROL ROOM</p><h2>{tab === "overview" ? "Overview" : tab === "channels" ? "Your channels" : tab === "review" ? "Review queue" : "Publishing activity"}</h2></div><div className="top-actions"><span className="status-pill">● Approval gate on</span><button className="refresh" onClick={() => refresh().catch(e => setNotice(e.message))}>↻ Refresh</button></div></header>
+  {notice && <div className="notice-bar">{notice}<button onClick={() => setNotice("")}>×</button></div>}
+  {tab === "overview" && <><div className="welcome"><div><p className="eyebrow">MULTI-CHANNEL STUDIO</p><h1>Everything in sync.</h1><p className="muted">Track your channels, review finished videos and control every release.</p></div><div className="welcome-orbit">YT<span>✦</span></div></div><div className="stats-grid"><Stat label="Connected channels" value={channels.length} hint="Across your workspace"/><Stat label="Awaiting review" value={pending.length} hint="Your approval needed"/><Stat label="Queued to publish" value={approved.length} hint="Approved release jobs"/><Stat label="Total candidates" value={candidates.length} hint="All production stages"/></div><div className="content-grid"><section className="panel"><div className="panel-head"><div><h3>Channel portfolio</h3><p className="muted">Your connected YouTube channels</p></div><button className="subtle-button" onClick={() => setTab("channels")}>Manage →</button></div>{channels.length ? channels.slice(0,5).map(c => <div className="channel-row" key={c.id}><div className="channel-avatar">▶</div><div className="grow"><strong>{c.display_name}</strong><small>{c.youtube_channel_id}</small></div><span className="connected">Connected</span></div>) : <Empty text="No channels connected yet. Add your first channel to get started."/>}</section><section className="panel"><div className="panel-head"><div><h3>Needs your attention</h3><p className="muted">Videos waiting for your decision</p></div><span className="count">{pending.length}</span></div>{pending.slice(0,4).map(c => <div className="mini-row" key={c.id}><div className="video-icon">▣</div><div className="grow"><strong>{c.title}</strong><small>{c.video_format === "short" ? "Short" : "Long-form"} · v{c.version}</small></div><button className="subtle-button" onClick={() => setTab("review")}>Review</button></div>)}{!pending.length && <Empty text="You're all caught up. New review requests will appear here."/>}</section></div></>}
+  {tab === "channels" && <><section className="panel add-panel"><div className="panel-head"><div><h3>Connect a channel</h3><p className="muted">Add a channel ID to your workspace. OAuth linking is managed separately.</p></div></div><form className="channel-form" onSubmit={addChannel}><label>Channel display name<input required value={channelName} onChange={e => setChannelName(e.target.value)} placeholder="My YouTube Channel"/></label><label>YouTube channel ID<input required value={youtubeId} onChange={e => setYoutubeId(e.target.value)} placeholder="UC…"/></label><button disabled={busy}>Add channel</button></form></section><section className="panel"><h3>All channels <span className="count">{channels.length}</span></h3>{channels.map(c => <div className="channel-row" key={c.id}><div className="channel-avatar">▶</div><div className="grow"><strong>{c.display_name}</strong><small>{c.youtube_channel_id}</small></div><span className="connected">{c.status}</span></div>)}{!channels.length && <Empty text="Your channel portfolio is empty."/>}</section></>}
+  {tab === "review" && <section className="panel"><div className="panel-head"><div><h3>Approval inbox</h3><p className="muted">Only the exact version you approve can enter the publishing queue.</p></div><span className="count">{pending.length} pending</span></div>{pending.map(c => <article className="review-card" key={c.id}><div className="review-top"><span className="format-tag">{c.video_format === "short" ? "SHORTS" : "LONG-FORM"} · VERSION {c.version}</span><span className="review-state">AWAITING REVIEW</span></div><h3>{c.title}</h3><p className="muted description">{c.description || "No description supplied."}</p><p className="tiny">Asset key: {c.media_object_key}</p><div className="hash">SHA-256 · {c.content_sha256}</div><div className="review-actions"><button className="danger-button" disabled={busy} onClick={() => review(c,"rejected")}>Reject</button><button disabled={busy} onClick={() => review(c,"approved")}>Approve & queue</button></div></article>)}{!pending.length && <Empty text="No videos are waiting for approval right now."/>}</section>}
+  {tab === "publishing" && <section className="panel"><div className="panel-head"><div><h3>Publishing queue</h3><p className="muted">Approval creates a durable job. Upload requires a live worker deployment.</p></div><span className="count">{jobs.length} jobs</span></div>{jobs.map(j => <div className="job-row" key={j.id}><div className="job-icon">↗</div><div className="grow"><strong>{j.youtube_video_id ? "YouTube video published" : "Video release job"}</strong><small>Version {j.candidate_version} · {new Date(j.scheduled_at).toLocaleString()}</small></div><span className={j.state === "succeeded" ? "connected" : "job-state"}>{j.state}</span></div>)}{!jobs.length && <Empty text="No publishing jobs yet. Approve a reviewed video to queue it."/>}</section>}
+  <footer>YOUTUBE AUTOPILOT <span>Human approval required before publishing</span></footer></section></main>;
+}
+
+function Stat({label,value,hint}:{label:string;value:number;hint:string}) { return <div className="stat-card"><p>{label}</p><strong>{value}</strong><small>{hint}</small></div>; }
+function Empty({text}:{text:string}) { return <div className="empty"><span>✦</span><p>{text}</p></div>; }
