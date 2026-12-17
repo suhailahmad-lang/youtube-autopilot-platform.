@@ -17,7 +17,9 @@ export default function Home() {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [scriptDrafts, setScriptDrafts] = useState<ScriptDraft[]>([]);\n  const [contentPlan, setContentPlan] = useState<ContentBrief[]>([]);\n  const [generatingSequence, setGeneratingSequence] = useState<number | null>(null);
+  const [scriptDrafts, setScriptDrafts] = useState<ScriptDraft[]>([]);
+  const [contentPlan, setContentPlan] = useState<ContentBrief[]>([]);
+  const [generatingSequence, setGeneratingSequence] = useState<number | null>(null);
   const [activeChannel, setActiveChannel] = useState("");
   const [channelName, setChannelName] = useState("");
   const [youtubeId, setYoutubeId] = useState("");
@@ -192,7 +194,30 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
-  async function generateContentPlan() {\n    if (!activeChannel) { setNotice("Select a channel first."); return; }\n    setBusy(true);\n    try {\n      const plan = await request(`/channels/${activeChannel}/content-plan?count=7`, { method: "POST" });\n      setContentPlan(plan);\n      setNotice(`Created ${plan.length} content briefs. Generate scripts individually for review.`);\n    } catch (err) { setNotice(err instanceof Error ? err.message : "Could not create content plan"); }\n    finally { setBusy(false); }\n  }\n\n  async function generateScript(brief: ContentBrief) {\n    if (!activeChannel) return;\n    setGeneratingSequence(brief.sequence);\n    try {\n      await request(`/channels/${activeChannel}/generate-script`, { method: "POST", body: JSON.stringify(brief) });\n      await refresh();\n      setTab("scripts");\n      setNotice(`Script generated for “${brief.working_title}” and added to your review inbox.`);\n    } catch (err) { setNotice(err instanceof Error ? err.message : "Script generation failed"); }\n    finally { setGeneratingSequence(null); }\n  }\n\n  async function reviewScript(draft: ScriptDraft, decision: "approved" | "changes_requested" | "rejected") {
+  async function generateContentPlan() {
+    if (!activeChannel) { setNotice("Select a channel first."); return; }
+    setBusy(true);
+    try {
+      const plan = await request(`/channels/${activeChannel}/content-plan?count=7`, { method: "POST" });
+      setContentPlan(plan);
+      setNotice(`Created ${plan.length} content briefs. Generate scripts individually for review.`);
+    } catch (err) { setNotice(err instanceof Error ? err.message : "Could not create content plan"); }
+    finally { setBusy(false); }
+  }
+
+  async function generateScript(brief: ContentBrief) {
+    if (!activeChannel) return;
+    setGeneratingSequence(brief.sequence);
+    try {
+      await request(`/channels/${activeChannel}/generate-script`, { method: "POST", body: JSON.stringify(brief) });
+      await refresh();
+      setTab("scripts");
+      setNotice(`Script generated for “${brief.working_title}” and added to your review inbox.`);
+    } catch (err) { setNotice(err instanceof Error ? err.message : "Script generation failed"); }
+    finally { setGeneratingSequence(null); }
+  }
+
+  async function reviewScript(draft: ScriptDraft, decision: "approved" | "changes_requested" | "rejected") {
     const note = decision === "changes_requested" ? window.prompt("What should be changed?") : null;
     if (decision === "changes_requested" && note === null) return;
     setBusy(true);
