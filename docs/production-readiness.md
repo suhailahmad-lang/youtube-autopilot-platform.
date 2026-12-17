@@ -27,7 +27,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Provision server infrastructure, DNS, TLS reverse proxy, persistent storage, PostgreSQL backups, monitoring, and alerting.
 - [ ] Set unique production secrets and provider credentials outside Git.
 - [ ] Register the exact Google OAuth redirect URI and configure YouTube Data API access.
-- [ ] Apply database migrations 0001–0017 to a real PostgreSQL database as its administrator.
+- [ ] Apply database migrations 0001–0018 to a real PostgreSQL database as its administrator.
 - [ ] Verify database roles, RLS policies, grants, and claim/recovery functions against PostgreSQL; CI API tests do not replace this verification.
 - [ ] Verify the API, publishing worker, and render worker start and remain healthy against the deployed database and persistent media volume.
 - [ ] Configure the reverse proxy to stream large request bodies and permit the configured upload size.
@@ -43,7 +43,8 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Automated recurring cross-channel scheduler orchestration and production worker deployment. Explicit approval-to-calendar-to-timed-publish-job integration is implemented; the live worker and real YouTube timing behavior still require deployment verification.
 - [ ] Production-grade object storage, backup/restore drills, retention policies, and media lifecycle management.
 - [ ] Email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and managed secret/key rotation.
-- [ ] Provider-side upload-session persistence and reconciliation for ambiguous network failures.
+- [x] Detect ambiguous YouTube upload outcomes (lost response, timeout, or server error) and pause automatic retries in `reconciliation_required` to prevent duplicate uploads.
+- [ ] Persist provider resumable-session state and build an authenticated operator workflow to reconcile uncertain uploads.
 - [ ] Real-device Android testing and signed release packaging.
 
 A green CI run verifies code-level checks only. It does not mean a production service, live Google integration, public website, or APK has been deployed.
