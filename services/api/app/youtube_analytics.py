@@ -251,3 +251,122 @@ def get_channel_analytics(
             for item in snapshots
         ],
     }
+
+def _summarize_snapshots(snapshots: list[ChannelAnalyticsSnapshot]) -> dict:
+    metrics = [snapshot.metrics_json for snapshot in snapshots]
+    views = sum(int(item.get("views", 0)) for item in metrics)
+    watch_minutes = sum(float(item.get("estimated_minutes_watched", 0)) for item in metrics)
+    gained = sum(int(item.get("subscribers_gained", 0)) for item in metrics)
+    lost = sum(int(item.get("subscribers_lost", 0)) for item in metrics)
+    likes = sum(int(item.get("likes", 0)) for item in metrics)
+    comments = sum(int(item.get("comments", 0)) for item in metrics)
+    shares = sum(int(item.get("shares", 0)) for item in metrics)
+    weighted_duration = sum(
+        float(item.get("average_view_duration_seconds", 0)) * int(item.get("views", 0))
+        for item in metrics
+    )
+    return {
+        "days_with_data": len(snapshots),
+        "views": views,
+        "watch_hours": round(watch_minutes / 60, 2),
+        "average_view_duration_seconds": round(weighted_duration / views, 2) if views else 0,
+        "net_subscribers": gained - lost,
+        "likes": likes,
+        "comments": comments,
+        "shares": shares,
+        "engagement_per_view": round((likes + comments + shares) / views, 5) if views else 0,
+    }
+
+
+def _percentage_change(current: float, previous: float) -> float | None:
+    if previous == 0:
+        return None
+    return round((current - previous) / previous * 100, 1)
+
+
+def build_analytics_insights(
+    snapshots: list[ChannelAnalyticsSnapshot],
+    *,
+    current_start: date,
+    current_end: date,
+    previous_start: date,
+    previous_end: date,
+) -> dict:
+    current_rows = [
+        row for row in snapshots if current_start <= row.report_date <= current_end
+    ]
+    previous_rows = [
+        row for row in snapshots if previous_start <= row.report_date <= previous_end
+    ]
+    current = _summarize_snapshots(current_rows)
+    previous = _summarize_snapshots(previous_rows)
+    changes = {
+        key: _percentage_change(current[key], previous[key])
+        for key in ("views", "watch_hours", "average_view_duration_seconds", "net_subscribers", "engagement_per_view")
+    }
+    recommendations = []
+    views_change = changes["views"]
+    duration_change = changes["average_view_duration_seconds"]
+    engagement_change = changes["engagement_per_view"]
+    if views_change is not None and views_change <= -10:
+        recommendations.append(
+            "Views fell versus the previous week. Compare topic relevance and title/thumbnail clarity before increasing upload volume."
+        )
+    elif views_change is not None and views_change >= 10:
+        recommendations.append(
+            "Views rose versus the previous week. Review the topics and formats published in this period to identify repeatable patterns."
+        )
+    if duration_change is not None and duration_change <= -10:
+        recommendations.append(
+            "Average view duration declined. Review the opening, pacing, and whether the video delivers its promised payoff early."
+        )
+    if engagement_change is not None and engagement_change <= -10:
+        recommendations.append(
+            "Engagement per view declined. Test clearer audience questions and more relevant calls to action."
+        )
+    if not recommendations:
+        recommendations.append(
+            "No strong week-over-week signal is available yet. Keep collecting data and compare results by topic and format."
+        )
+    return {
+        "current_period": {"start_date": current_start.isoformat(), "end_date": current_end.isoformat(), **current},
+        "previous_period": {"start_date": previous_start.isoformat(), "end_date": previous_end.isoformat(), **previous},
+        "changes_percent": changes,
+        "recommendations": recommendations,
+        "caveat": "Directional heuristics based on daily channel aggregates; not causal conclusions. Allow for reporting delays and compare similar publishing periods.",
+    }
+
+
+@router.get("/{channel_id}/analytics/insights")
+def get_channel_analytics_insights(
+    channel_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> dict:
+    end = date.today() - timedelta(days=2)
+    current_start = end - timedelta(days=6)
+    previous_end = current_start - timedelta(days=1)
+    previous_start = previous_end - timedelta(days=6)
+    set_owner_context(db, user.id)
+    channel = db.scalar(
+        select(Channel).where(Channel.id == channel_id, Channel.owner_id == user.id)
+    )
+    if channel is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+    snapshots = list(
+        db.scalars(
+            select(ChannelAnalyticsSnapshot).where(
+                ChannelAnalyticsSnapshot.owner_id == user.id,
+                ChannelAnalyticsSnapshot.channel_id == channel_id,
+                ChannelAnalyticsSnapshot.report_date >= previous_start,
+                ChannelAnalyticsSnapshot.report_date <= end,
+            )
+        )
+    )
+    return build_analytics_insights(
+        snapshots,
+        current_start=current_start,
+        current_end=end,
+        previous_start=previous_start,
+        previous_end=previous_end,
+    )
