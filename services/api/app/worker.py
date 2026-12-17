@@ -51,7 +51,7 @@ def _session_factory():
     # Keep helper imports usable without loading runtime database settings.
     from app.db.session import SessionFactory
 
-    return SessionFactory
+    return SessionFactory()
 
 
 def resolve_media_path(storage_root: str | Path, object_key: str) -> Path:
