@@ -387,9 +387,20 @@ export default function Home() {
     e.preventDefault(); setBusy(true); setNotice("");
     try {
       const data = await request(mode === "login" ? "/auth/login" : "/auth/register", { method: "POST", body: JSON.stringify({ email, password }) });
-      if (mode === "register") { setMode("login"); setNotice("Account created. Please sign in."); }
+      if (mode === "register") { setMode("login"); setNotice("Account created. Check your email and verify your address before signing in."); }
       else { window.localStorage.setItem("yt-autopilot-token", data.access_token); setToken(data.access_token); }
     } catch (err) { setNotice(err instanceof Error ? err.message : "Authentication failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function resendVerification() {
+    setBusy(true); setNotice("");
+    try {
+      const response = await fetch(`${API}/auth/email-verification/resend`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Could not request verification email");
+      setNotice(data.message || "If verification is needed, an email will be sent.");
+    } catch (err) { setNotice(err instanceof Error ? err.message : "Could not request verification email"); }
     finally { setBusy(false); }
   }
 
@@ -591,7 +602,7 @@ export default function Home() {
 
   function logout() { window.localStorage.removeItem("yt-autopilot-token"); setToken(""); setChannels([]); setCandidates([]); setJobs([]); }
 
-  if (!token) return <main className="auth-shell"><div className="auth-card"><div className="brand-mark">▶</div><p className="eyebrow">CREATOR OPERATIONS</p><h1>YouTube Autopilot</h1><p className="muted">Your channels. One command centre.</p><form onSubmit={authenticate} className="stack"><label>Email<input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label><label>Password<input type="password" required minLength={mode === "register" ? 12 : 1} value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "register" ? "At least 12 characters" : "Your password"} /></label><button disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button></form>{mode === "login" && <button className="text-button" onClick={() => window.location.assign("/reset-password")}>Forgot password?</button>}<button className="text-button" onClick={() => setMode(mode === "login" ? "register" : "login")}>{mode === "login" ? "New here? Create account" : "Already registered? Sign in"}</button>{notice && <p className="notice">{notice}</p>}<p className="tiny">Connect your API deployment using NEXT_PUBLIC_API_URL.</p></div></main>;
+  if (!token) return <main className="auth-shell"><div className="auth-card"><div className="brand-mark">▶</div><p className="eyebrow">CREATOR OPERATIONS</p><h1>YouTube Autopilot</h1><p className="muted">Your channels. One command centre.</p><form onSubmit={authenticate} className="stack"><label>Email<input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label><label>Password<input type="password" required minLength={mode === "register" ? 12 : 1} value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "register" ? "At least 12 characters" : "Your password"} /></label><button disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button></form>{mode === "login" && <><button className="text-button" onClick={() => window.location.assign("/reset-password")}>Forgot password?</button><button className="text-button" disabled={busy || !email.includes("@")} onClick={resendVerification}>Resend verification email</button></>}<button className="text-button" onClick={() => setMode(mode === "login" ? "register" : "login")}>{mode === "login" ? "New here? Create account" : "Already registered? Sign in"}</button>{notice && <p className="notice">{notice}</p>}<p className="tiny">Connect your API deployment using NEXT_PUBLIC_API_URL.</p></div></main>;
 
   return <main className="app-shell"><aside className="sidebar"><div className="brand"><span className="brand-mark small">▶</span><span>YouTube<br/>Autopilot</span></div><div className="workspace-label">WORKSPACE</div><nav>{(["overview","channels","scripts","review","publishing","analytics","calendar"] as const).map(item => <button key={item} className={tab === item ? "nav-item active" : "nav-item"} onClick={() => { setTab(item); if (item === "analytics" && activeChannel) request(`/channels/${activeChannel}/analytics`).then(data => setAnalyticsRows(data.rows || [])).catch(e => setNotice(e.message)); if (item === "calendar") { if (activeChannel) loadCalendar(activeChannel); else request("/calendar/events?limit=500").then(setPortfolioCalendarEvents).catch(e => setNotice(e.message)); } }}><span>{({overview:"◫",channels:"▣",scripts:"✎",review:"✓",publishing:"↗",analytics:"▤",calendar:"▦"})[item]}</span>{item[0].toUpperCase()+item.slice(1)}{item === "review" && pending.length > 0 && <b>{pending.length}</b>}{item === "scripts" && pendingScripts.length > 0 && <b>{pendingScripts.length}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="online-dot"/> API workspace <button className="logout" onClick={logout}>Sign out</button></div></aside>
   <section className="main-area"><header className="topbar"><div><p className="eyebrow">YOUR CONTROL ROOM</p><h2>{tab === "overview" ? "Overview" : tab === "channels" ? "Your channels" : tab === "scripts" ? "Script review" : tab === "review" ? "Review queue" : tab === "analytics" ? "Channel analytics" : tab === "calendar" ? "Content calendar" : "Publishing activity"}</h2></div><div className="top-actions"><span className="status-pill">● Approval gate on</span><button className="refresh" onClick={() => refresh().catch(e => setNotice(e.message))}>↻ Refresh</button></div></header>
