@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     smtp_from_email: str | None = None
     smtp_use_starttls: bool = True
     password_reset_ttl_minutes: int = Field(default=30, gt=0, le=120)
+    email_verification_ttl_minutes: int = Field(default=60, gt=0, le=1440)
     google_oauth_client_id: str | None = None
     youtube_data_api_key: SecretStr | None = None
     google_oauth_client_secret: SecretStr | None = None
