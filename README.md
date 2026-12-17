@@ -5,7 +5,7 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 ## Product boundary
 
 - Supports multiple independently configured channels and both Shorts and long-form production workflows.
-- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics; research, AI scripting/video generation, and analytics automation are still planned work.
+- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics. Strategy-based planning and AI script drafts are implemented; live research, analytics automation, and full production-grade visual editing remain in progress.
 - **Public publishing is approval-gated.** A video cannot be uploaded or scheduled for public release until an authorized owner approves that exact release candidate.
 - Provider credentials and secrets are supplied at deployment time. Never commit them to this repository.
 - External AI, media, storage, and YouTube integrations are adapters; provider quotas, costs, and availability remain real operational constraints.
@@ -14,8 +14,8 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 
 - API: Python, FastAPI, Pydantic settings.
 - Persistence: PostgreSQL; migrations are managed separately from application startup.
-- Background execution: PostgreSQL publishing outbox, atomic lease claims, and a separately credentialed worker process; stronger provider-side idempotency/reconciliation remains in progress.
-- Media: authenticated streaming ingestion to a private shared volume, SHA-256 integrity binding, and signed review playback; FFmpeg processing and S3-compatible object storage remain planned.
+- Background execution: PostgreSQL publishing outbox plus a separate rendering worker with atomic claims; stronger provider-side idempotency/reconciliation remains in progress.
+- Media: authenticated streaming ingestion, private shared volume, signed review playback, provider-backed narration and scene-image adapters, and an FFmpeg H.264 render worker. S3-compatible object storage remains planned.
 - Web application: responsive Next.js/TypeScript dashboard, statically exported for container hosting and Android packaging.
 - Integrations: Google OAuth and YouTube Data API resumable upload adapter; YouTube Analytics API integration remains planned.
 
@@ -108,11 +108,23 @@ The API streams authenticated MP4, MOV, or WebM uploads to the shared private me
 
 The publishing worker entrypoint is `python -m app.worker`. It uses PostgreSQL leases, checks the exact approved candidate version and digest before upload, decrypts the stored refresh token, refreshes the access token, performs a resumable YouTube upload, and writes the confirmed YouTube video ID to the job and audit log. Failed jobs use bounded retry backoff; revoked Google authorization is marked for reconnection. The worker has not been deployed or tested against a live YouTube account in this repository yet. Because a network interruption can happen after a provider has accepted media, retry reconciliation is still required before claiming exactly-once upload behavior.
 
+
+## Narration, scene artwork, and video rendering
+
+The dedicated `render-worker` service claims approved script jobs from PostgreSQL, generates narration through an OpenAI-compatible `/audio/speech` endpoint, generates one original scene image per script scene through an OpenAI-compatible `/images/generations` endpoint, and assembles the result with FFmpeg into an H.264 MP4. The worker validates the MP4 with `ffprobe` before moving it to the human video-review queue. It does not publish videos.
+
+Configure these deployment-only values before starting the render worker:
+
+- `TTS_PROVIDER_BASE_URL`, `TTS_PROVIDER_API_KEY`, `TTS_PROVIDER_MODEL`, `TTS_PROVIDER_VOICE`
+- `VISUAL_PROVIDER_BASE_URL`, `VISUAL_PROVIDER_API_KEY`, `VISUAL_PROVIDER_MODEL`
+
+Provider compatibility, model availability, voice availability, rate limits, and usage charges depend on the selected provider. Missing credentials cause a visible failed production job; the worker does not silently substitute fake narration or stock imagery. The current visual treatment is generated scene artwork with text overlays, not a full nonlinear editor or motion-graphics suite. Configure and test providers in a non-production environment before processing real channel content.
+
 ## Container deployment
 
 A Docker Compose deployment skeleton is included for PostgreSQL, API, worker, and static web hosting. It is not a hosted deployment; you still need a server, TLS reverse proxy/domain, backups, monitoring, and production Google OAuth configuration.
 
-1. Copy `.env.production.example` to `.env.production`. Set unique strong values for all database passwords and `APP_SECRET_KEY`; use URL-safe database passwords for the compose DSN. Set the real Google OAuth client values, encryption key, HTTPS callback URL, `CORS_ORIGINS`, and `NEXT_PUBLIC_API_URL`. Keep this file out of Git.
+1. Copy `.env.production.example` to `.env.production`. Set unique strong values for all database passwords and `APP_SECRET_KEY`; use URL-safe database passwords for the compose DSN. Set the real Google OAuth client values, encryption key, HTTPS callback URL, `CORS_ORIGINS`, `NEXT_PUBLIC_API_URL`, and the narration/visual provider credentials listed above. Keep this file out of Git.
 2. Set different strong values for `APP_DB_PASSWORD` and `WORKER_DB_PASSWORD`. On a new empty PostgreSQL volume, the init script provisions the separate non-superuser roles `youtube_api` and `youtube_worker`.
 3. Build and start PostgreSQL, then apply migrations as the administrative database user:
 
@@ -120,7 +132,7 @@ A Docker Compose deployment skeleton is included for PostgreSQL, API, worker, an
    docker compose --env-file .env.production build
    docker compose --env-file .env.production up -d db
    docker compose --env-file .env.production run --rm migrate
-   docker compose --env-file .env.production up -d api worker web
+   docker compose --env-file .env.production up -d api worker render-worker web
    ```
 
 4. Put the API behind HTTPS and configure the exact public API origin in `NEXT_PUBLIC_API_URL` and `CORS_ORIGINS`. Configure the Google OAuth redirect URI as `https://YOUR_API_HOST/integrations/youtube/callback`. Do not expose PostgreSQL publicly.
