@@ -86,6 +86,24 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
             assert throttled.status_code == 429
             assert throttled.headers["Retry-After"] == "900"
 
+            # Different email addresses still share a per-client-IP ceiling.
+            for index in range(18):
+                ip_window_failure = client.post(
+                    "/auth/login",
+                    json={
+                        "email": f"ip-test-{index}@example.com",
+                        "password": "a-secure-test-password",
+                    },
+                )
+                assert ip_window_failure.status_code == 401
+
+            ip_throttled = client.post(
+                "/auth/login",
+                json={"email": "another-ip-test@example.com", "password": "a-secure-test-password"},
+            )
+            assert ip_throttled.status_code == 429
+            assert ip_throttled.headers["Retry-After"] == "900"
+
             unauthenticated = client.get("/auth/me")
             assert unauthenticated.status_code == 401
     finally:
