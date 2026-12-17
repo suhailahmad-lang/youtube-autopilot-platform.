@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
@@ -81,6 +82,8 @@ def main() -> int:
     encryption_key = env.get("YOUTUBE_TOKEN_ENCRYPTION_KEY", "")
     if encryption_key:
         try:
+            if not re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", encryption_key):
+                raise ValueError("invalid URL-safe base64 alphabet")
             decoded = base64.b64decode(
                 encryption_key + "=" * (-len(encryption_key) % 4),
                 altchars=b"-_",
