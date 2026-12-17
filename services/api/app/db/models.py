@@ -34,6 +34,15 @@ class CandidateState(str, enum.Enum):
     PUBLISHED = "published"
 
 
+class LoginAttemptBucket(Base):
+    """Privacy-preserving, database-backed login throttling window."""
+    __tablename__ = "login_attempt_buckets"
+
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
 class User(Base, TimestampMixin):
     __tablename__ = "users"
     __table_args__ = (Index("uq_users_email_lower", func.lower(text("email")), unique=True),)
