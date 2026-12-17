@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
-from app.db.models import Channel, User
+from app.db.models import Channel
 from app.db.session import get_db_session
 
 router = APIRouter(prefix="/channels", tags=["channels"])
