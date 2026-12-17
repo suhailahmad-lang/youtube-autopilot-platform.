@@ -22,7 +22,7 @@ python3 scripts/validate-production-env.py "$ENV_FILE"
 compose config --quiet
 
 echo "[2/5] Verify required services are running"
-for service in db api worker render-worker automation-worker web; do
+for service in db api worker render-worker automation-worker web caddy; do
   if ! compose ps --status running --services | grep -qx "$service"; then
     compose logs --tail=80 "$service" >&2 || true
     fail "$service is not running"
