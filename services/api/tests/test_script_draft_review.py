@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
-from app.db.models import AuditEvent, Channel, ChannelProfile, ScriptDraftRecord
+from app.db.models import AuditEvent, Channel, ChannelProfile, ProductionJobRecord, ScriptDraftRecord
 
 
 SCRIPT = {
@@ -45,6 +45,7 @@ def test_generated_script_is_persisted_and_review_is_owner_scoped(monkeypatch) -
     Channel.__table__.create(engine)
     ChannelProfile.__table__.create(engine)
     ScriptDraftRecord.__table__.create(engine)
+    ProductionJobRecord.__table__.create(engine)
     AuditEvent.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
     owner_id, other_owner_id = uuid4(), uuid4()
@@ -94,6 +95,11 @@ def test_generated_script_is_persisted_and_review_is_owner_scoped(monkeypatch) -
             )
             assert approved.status_code == 200
             assert approved.json()["status"] == "approved"
+            production = client.get(f"/channels/{channel_id}/production-jobs")
+            assert production.status_code == 200
+            assert len(production.json()) == 1
+            assert production.json()[0]["status"] == "queued"
+            assert production.json()[0]["script_snapshot"] == SCRIPT
 
             duplicate = client.post(
                 f"/channels/{channel_id}/script-drafts/{body['id']}/review",
