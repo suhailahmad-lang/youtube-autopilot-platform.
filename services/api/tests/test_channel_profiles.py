@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
-from app.db.models import AuditEvent, Channel, ChannelProfile, ContentPlanRecord
+from app.db.models import AuditEvent, Channel, ChannelProfile, ContentPlanRecord, ProductionJobRecord, ScriptDraftRecord
 
 
 def test_channel_strategy_profile_is_owner_scoped(monkeypatch) -> None:
@@ -30,6 +30,8 @@ def test_channel_strategy_profile_is_owner_scoped(monkeypatch) -> None:
     Channel.__table__.create(engine)
     ChannelProfile.__table__.create(engine)
     ContentPlanRecord.__table__.create(engine)
+    ScriptDraftRecord.__table__.create(engine)
+    ProductionJobRecord.__table__.create(engine)
     AuditEvent.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
     owner_id = uuid4()
@@ -92,6 +94,47 @@ def test_channel_strategy_profile_is_owner_scoped(monkeypatch) -> None:
             invalid = {**payload, "timezone": "Not/A_Real_Zone"}
             rejected = client.put(f"/channels/{channel_id}/profile", json=invalid)
             assert rejected.status_code == 422
+
+
+            # Script approval atomically hands an immutable snapshot to the production queue.
+            script_payload = {
+                "title": "Why the Moon has phases",
+                "description": "A general-audience science explainer.",
+                "opening_hook": "The Moon changes shape — or does it?",
+                "narration": "The Moon's appearance changes as it orbits Earth.",
+                "scenes": [{"narration_segment": "The Moon orbits Earth."}],
+                "tags": ["science", "space"],
+                "fact_check_items": ["Verify lunar phase terminology"],
+            }
+            draft = ScriptDraftRecord(
+                owner_id=owner_id,
+                channel_id=channel_id,
+                status="pending_review",
+                brief_json={"working_title": "Moon phases"},
+                script_json=script_payload,
+            )
+            with factory() as session:
+                session.add(draft)
+                session.commit()
+                draft_id = draft.id
+
+            approved = client.post(
+                f"/channels/{channel_id}/script-drafts/{draft_id}/review",
+                json={"decision": "approved", "note": "Reviewed"},
+            )
+            assert approved.status_code == 200
+            jobs = client.get(f"/channels/{channel_id}/production-jobs")
+            assert jobs.status_code == 200
+            assert len(jobs.json()) == 1
+            assert jobs.json()[0]["status"] == "queued"
+            assert jobs.json()[0]["script_snapshot"] == script_payload
+
+            duplicate_review = client.post(
+                f"/channels/{channel_id}/script-drafts/{draft_id}/review",
+                json={"decision": "approved"},
+            )
+            assert duplicate_review.status_code == 409
+            assert len(client.get(f"/channels/{channel_id}/production-jobs").json()) == 1
 
             hidden = client.get(f"/channels/{other_channel_id}/profile")
             assert hidden.status_code == 404
