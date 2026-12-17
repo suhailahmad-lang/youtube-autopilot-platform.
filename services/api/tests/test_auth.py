@@ -165,6 +165,10 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
                 json={"token": reset_token, "new_password": "another-secure-password"},
             )
             assert replayed_reset.status_code == 400
+            # Earlier login-abuse assertions exhausted this test client's IP bucket.
+            with test_session_factory() as session:
+                session.query(LoginAttemptBucket).delete()
+                session.commit()
             old_password_login = client.post(
                 "/auth/login",
                 json={"email": "owner@example.com", "password": "a-secure-test-password"},
