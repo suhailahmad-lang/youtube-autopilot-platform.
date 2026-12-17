@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
-from app.db.models import User
+from app.db.models import LoginAttemptBucket, User
 
 
 def test_register_login_and_authenticated_profile(monkeypatch) -> None:
@@ -28,6 +28,7 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
         poolclass=StaticPool,
     )
     User.__table__.create(engine)
+    LoginAttemptBucket.__table__.create(engine)
     test_session_factory = sessionmaker(bind=engine, class_=Session)
 
     def override_db() -> Generator[Session, None, None]:
@@ -70,6 +71,20 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
             )
             assert unknown_account.status_code == 401
             assert unknown_account.json()["detail"] == "Invalid authentication credentials"
+
+            for _ in range(9):
+                repeated_failure = client.post(
+                    "/auth/login",
+                    json={"email": "unknown@example.com", "password": "a-secure-test-password"},
+                )
+                assert repeated_failure.status_code == 401
+
+            throttled = client.post(
+                "/auth/login",
+                json={"email": "unknown@example.com", "password": "a-secure-test-password"},
+            )
+            assert throttled.status_code == 429
+            assert throttled.headers["Retry-After"] == "900"
 
             unauthenticated = client.get("/auth/me")
             assert unauthenticated.status_code == 401
