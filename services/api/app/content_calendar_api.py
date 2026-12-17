@@ -288,7 +288,7 @@ def update_calendar_event(
     target_scheduled_at = changes.get("scheduled_at", event.scheduled_at)
     target_timezone = changes.get("timezone", event.timezone)
     target_format = changes.get("format", event.format)
-    _validate_event_fields(target_scheduled_at, target_timezone, target_format)
+    _validate_event_fields(changes.get("scheduled_at"), target_timezone, target_format)
     if "working_title" in changes:
         changes["working_title"] = changes["working_title"].strip()
         if not changes["working_title"]:
