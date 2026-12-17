@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -31,6 +31,15 @@ class CandidateCreate(BaseModel):
     description: str = Field(default="", max_length=5000)
     media_object_key: str = Field(min_length=1, max_length=1024)
     metadata_json: dict[str, object] = Field(default_factory=dict)
+
+    @field_validator("media_object_key")
+    @classmethod
+    def validate_media_object_key(cls, value: str) -> str:
+        if "://" in value or value.startswith("/") or "\\" in value:
+            raise ValueError("media_object_key must be a relative object-storage key")
+        if any(part == ".." for part in value.split("/")):
+            raise ValueError("media_object_key cannot contain parent-directory segments")
+        return value
 
 
 class CandidateReview(BaseModel):
@@ -178,6 +187,65 @@ def get_candidate(
     db: Annotated[Session, Depends(get_db_session)],
 ) -> CandidateResponse:
     return _response(_owned_candidate(db, candidate_id, user.id))
+
+
+
+@router.post(
+    "/candidates/{candidate_id}/revisions",
+    response_model=CandidateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_candidate_revision(
+    candidate_id: UUID,
+    payload: CandidateCreate,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> CandidateResponse:
+    previous = _owned_candidate(db, candidate_id, user.id)
+    if previous.state not in {CandidateState.CHANGES_REQUESTED, CandidateState.REJECTED}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A revision can only be created after changes were requested or a rejection",
+        )
+
+    candidate = VideoCandidateRecord(
+        channel_id=previous.channel_id,
+        candidate_key=previous.candidate_key,
+        version=previous.version + 1,
+        video_format=payload.video_format,
+        state=CandidateState.DRAFT,
+        title=payload.title,
+        description=payload.description,
+        media_object_key=payload.media_object_key,
+        metadata_json=payload.metadata_json,
+        content_sha256=_content_hash(
+            video_format=payload.video_format,
+            title=payload.title,
+            description=payload.description,
+            media_object_key=payload.media_object_key,
+            metadata_json=payload.metadata_json,
+        ),
+    )
+    db.add(candidate)
+    db.flush()
+    db.add(
+        AuditEvent(
+            owner_id=user.id,
+            channel_id=previous.channel_id,
+            actor_id=str(user.id),
+            action="candidate.revised",
+            resource_type="video_candidate",
+            resource_id=str(candidate.id),
+            details_json={
+                "previous_candidate_id": str(previous.id),
+                "version": candidate.version,
+                "content_sha256": candidate.content_sha256,
+            },
+        )
+    )
+    db.commit()
+    db.refresh(candidate)
+    return _response(candidate)
 
 
 @router.post("/candidates/{candidate_id}/submit", response_model=CandidateResponse)
