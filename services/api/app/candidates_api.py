@@ -112,12 +112,17 @@ def _response(candidate: VideoCandidateRecord) -> CandidateResponse:
     )
 
 
-def _owned_candidate(db: Session, candidate_id: UUID, owner_id: UUID) -> VideoCandidateRecord:
-    candidate = db.scalar(
+def _owned_candidate(
+    db: Session, candidate_id: UUID, owner_id: UUID, *, for_update: bool = False
+) -> VideoCandidateRecord:
+    query = (
         select(VideoCandidateRecord)
         .join(Channel, VideoCandidateRecord.channel_id == Channel.id)
         .where(VideoCandidateRecord.id == candidate_id, Channel.owner_id == owner_id)
     )
+    if for_update:
+        query = query.with_for_update()
+    candidate = db.scalar(query)
     if candidate is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Candidate not found")
     return candidate
@@ -217,7 +222,7 @@ def create_candidate_revision(
     user: CurrentUser,
     db: Annotated[Session, Depends(get_db_session)],
 ) -> CandidateResponse:
-    previous = _owned_candidate(db, candidate_id, user.id)
+    previous = _owned_candidate(db, candidate_id, user.id, for_update=True)
     if previous.state not in {CandidateState.CHANGES_REQUESTED, CandidateState.REJECTED}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -270,7 +275,7 @@ def submit_candidate_for_review(
     user: CurrentUser,
     db: Annotated[Session, Depends(get_db_session)],
 ) -> CandidateResponse:
-    candidate = _owned_candidate(db, candidate_id, user.id)
+    candidate = _owned_candidate(db, candidate_id, user.id, for_update=True)
     try:
         target = transition_candidate(
             CandidateStatus(candidate.state.value), CandidateStatus.IN_REVIEW
@@ -304,7 +309,7 @@ def review_candidate(
     user: CurrentUser,
     db: Annotated[Session, Depends(get_db_session)],
 ) -> CandidateResponse:
-    candidate = _owned_candidate(db, candidate_id, user.id)
+    candidate = _owned_candidate(db, candidate_id, user.id, for_update=True)
     decision = CandidateStatus(payload.decision)
     try:
         target = transition_candidate(CandidateStatus(candidate.state.value), decision)
