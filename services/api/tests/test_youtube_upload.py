@@ -5,6 +5,7 @@ import pytest
 
 from app.youtube_upload import (
     YoutubeReauthorizationRequired,
+    YoutubeUploadError,
     upload_video_resumable,
 )
 
@@ -117,7 +118,7 @@ def test_invalid_upload_location_is_rejected(tmp_path: Path):
     )
     candidate = SimpleNamespace(metadata_json={}, title="title", description="")
 
-    with pytest.raises(Exception, match="unexpected upload host"):
+    with pytest.raises(YoutubeUploadError, match="unexpected upload host"):
         upload_video_resumable(
             client=client,
             access_token="test-access-token",
