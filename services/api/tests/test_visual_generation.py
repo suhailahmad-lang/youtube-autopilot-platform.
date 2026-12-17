@@ -98,3 +98,31 @@ def test_thumbnail_generation_requests_landscape_artwork(tmp_path: Path) -> None
     assert seen["body"]["size"] == "1536x1024"
     assert "no lettering or typography" in seen["body"]["prompt"]
     assert destination.read_bytes() == PNG_BYTES
+
+
+
+def test_thumbnail_generation_rejects_jpeg_output(tmp_path: Path) -> None:
+    import base64
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        jpeg_bytes = b"\\xff\\xd8\\xff" + b"jpeg-data"
+        return httpx.Response(
+            200,
+            json={"data": [{"b64_json": base64.b64encode(jpeg_bytes).decode()}]},
+        )
+
+    from app.workflows.visual_generation import generate_thumbnail_image
+
+    destination = tmp_path / "thumbnail.png"
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(VisualGenerationError, match="must return PNG"):
+            generate_thumbnail_image(
+                client=client,
+                base_url="https://images.example/v1",
+                api_key="secret-token",
+                model="image-model",
+                prompt="A clear visual metaphor for learning",
+                destination=destination,
+            )
+
+    assert not destination.exists()
