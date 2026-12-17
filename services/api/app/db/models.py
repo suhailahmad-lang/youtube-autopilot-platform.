@@ -161,6 +161,25 @@ class CalendarEventRecord(Base, TimestampMixin):
     )
 
 
+class ChannelAutomationSchedule(Base, TimestampMixin):
+    __tablename__ = "channel_automation_schedules"
+    __table_args__ = (
+        Index("ix_channel_automation_owner_enabled", "owner_id", "enabled"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("channels.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    interval_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class ScriptDraftRecord(Base, TimestampMixin):
     __tablename__ = "script_drafts"
     __table_args__ = (
