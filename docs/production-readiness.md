@@ -57,7 +57,8 @@ A green CI run verifies code-level checks only. It does not mean a production se
 - [x] Compose now passes `YOUTUBE_DATA_API_KEY` into the API container so source-linked topic research can be enabled in production.
 - [x] Web container has an HTTP health check; static web server sends baseline anti-sniffing, clickjacking, referrer, and permissions-policy headers.
 - [ ] Host-level TLS reverse proxy, firewall, DNS, backups, and monitoring must be provisioned and verified on the target host.
-- [ ] Apply migrations through the dedicated `migrate` Compose profile before starting application services.
+- [x] Add an idempotent production deployment script that validates Compose, starts PostgreSQL, applies migrations, builds services, and checks API/web readiness plus worker process state.
+- [ ] Apply migrations and run the deployment script on the real production host.
 - [ ] Verify live health endpoints and a private upload on a dedicated test channel before onboarding real channels.
 
 See the README production deployment runbook for the operator sequence. These repository changes do not provision a host or claim a live deployment.
