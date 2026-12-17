@@ -14,7 +14,14 @@ from app.db.models import User
 from app.client_ip import get_client_ip
 from app.db.session import get_db_session, set_owner_context
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
-from app.login_throttle import MAX_LOGIN_ATTEMPTS, MAX_LOGIN_ATTEMPTS_PER_IP, clear_login_attempts, consume_login_attempt
+from app.login_throttle import (
+    MAX_LOGIN_ATTEMPTS,
+    MAX_LOGIN_ATTEMPTS_PER_IP,
+    MAX_REGISTRATION_ATTEMPTS_PER_IP,
+    clear_login_attempts,
+    consume_login_attempt,
+    consume_registration_attempt,
+)
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 _bearer = HTTPBearer(auto_error=False)
@@ -58,7 +65,17 @@ def _unauthorized() -> HTTPException:
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: Credentials, db: Annotated[Session, Depends(get_db_session)]):
+def register(payload: Credentials, request: Request, db: Annotated[Session, Depends(get_db_session)]):
+    from app.config import get_settings
+
+    client_ip = get_client_ip(request, get_settings().trusted_proxy_ips)
+    registration_attempts = consume_registration_attempt(db, client_ip)
+    if registration_attempts > MAX_REGISTRATION_ATTEMPTS_PER_IP:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many registration attempts. Please try again in one hour.",
+            headers={"Retry-After": "3600"},
+        )
     if len(payload.password) < 12:
         raise HTTPException(status_code=422, detail="Password must contain at least 12 characters")
     existing = db.scalar(select(User).where(func.lower(User.email) == payload.email))
