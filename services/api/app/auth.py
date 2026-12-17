@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import User
+from app.client_ip import get_client_ip
 from app.db.session import get_db_session, set_owner_context
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
 from app.login_throttle import MAX_LOGIN_ATTEMPTS, MAX_LOGIN_ATTEMPTS_PER_IP, clear_login_attempts, consume_login_attempt
@@ -79,7 +80,10 @@ def register(payload: Credentials, db: Annotated[Session, Depends(get_db_session
 
 @router.post("/login", response_model=TokenResponse)
 def login(payload: Credentials, request: Request, db: Annotated[Session, Depends(get_db_session)]):
-    client_ip = request.client.host if request.client else None
+    from app.config import get_settings
+
+    settings = get_settings()
+    client_ip = get_client_ip(request, settings.trusted_proxy_ips)
     email_attempts, ip_attempts = consume_login_attempt(db, payload.email, client_ip)
     if email_attempts > MAX_LOGIN_ATTEMPTS or ip_attempts > MAX_LOGIN_ATTEMPTS_PER_IP:
         raise HTTPException(
@@ -93,9 +97,7 @@ def login(payload: Credentials, request: Request, db: Annotated[Session, Depends
     if user is None or not user.is_active or not password_valid:
         raise _unauthorized()
     clear_login_attempts(db, payload.email)
-    from app.config import get_settings
-
-    ttl = get_settings().auth_token_ttl_minutes * 60
+    ttl = settings.auth_token_ttl_minutes * 60
     return TokenResponse(access_token=create_access_token(user.id), expires_in=ttl)
 
 
