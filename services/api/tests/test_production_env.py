@@ -10,6 +10,8 @@ SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "validate-production-
 
 def valid_environment() -> dict[str, str]:
     return {
+        "APP_DOMAIN": "app.example.test",
+        "API_DOMAIN": "api.example.test",
         "POSTGRES_PASSWORD": "admin-password-that-is-long-enough-2026",
         "APP_DB_PASSWORD": "api-password-that-is-long-enough-2026",
         "WORKER_DB_PASSWORD": "worker-password-that-is-long-enough-2026",
