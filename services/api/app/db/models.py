@@ -128,6 +128,28 @@ class ContentPlanRecord(Base, TimestampMixin):
     )
 
 
+class CalendarEventRecord(Base, TimestampMixin):
+    """Persisted editorial slot; never itself authorizes a YouTube upload."""
+    __tablename__ = "calendar_events"
+    __table_args__ = (
+        UniqueConstraint("channel_id", "scheduled_at", name="uq_calendar_channel_scheduled_at"),
+        Index("ix_calendar_events_owner_schedule", "owner_id", "scheduled_at"),
+        Index("ix_calendar_events_channel_schedule", "channel_id", "scheduled_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("channels.id", ondelete="CASCADE"), nullable=False
+    )
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    working_title: Mapped[str] = mapped_column(String(200), nullable=False)
+    pillar: Mapped[str] = mapped_column(String(120), nullable=False, default="General")
+    format: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="planned")
+
+
 class ScriptDraftRecord(Base, TimestampMixin):
     __tablename__ = "script_drafts"
     __table_args__ = (
