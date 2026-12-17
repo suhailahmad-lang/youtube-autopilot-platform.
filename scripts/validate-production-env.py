@@ -113,6 +113,22 @@ def main() -> int:
     if not origins or any(urlparse(item).scheme != "https" or not urlparse(item).netloc for item in origins):
         errors.append("CORS_ORIGINS must contain comma-separated HTTPS origins")
 
+
+    storage_backend = env.get("MEDIA_STORAGE_BACKEND", "filesystem").strip().lower()
+    if storage_backend not in {"filesystem", "s3"}:
+        errors.append("MEDIA_STORAGE_BACKEND must be filesystem or s3")
+    if storage_backend == "s3":
+        if not env.get("MEDIA_S3_BUCKET", "").strip():
+            errors.append("MEDIA_S3_BUCKET is required when MEDIA_STORAGE_BACKEND=s3")
+        endpoint = env.get("MEDIA_S3_ENDPOINT_URL", "").strip()
+        if endpoint:
+            parsed = urlparse(endpoint)
+            if parsed.scheme != "https" or not parsed.netloc:
+                errors.append("MEDIA_S3_ENDPOINT_URL must be an absolute HTTPS URL")
+        style = env.get("MEDIA_S3_ADDRESSING_STYLE", "auto").strip()
+        if style not in {"auto", "virtual", "path"}:
+            errors.append("MEDIA_S3_ADDRESSING_STYLE must be auto, virtual or path")
+
     if errors:
         print("Production environment validation failed:")
         for error in errors:
