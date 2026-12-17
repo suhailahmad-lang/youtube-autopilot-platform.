@@ -33,7 +33,7 @@ echo "[4/6] Apply pending database migrations as administrator"
 compose --profile ops run --rm migrate
 
 echo "[5/6] Build and start application services"
-compose up -d --build api worker render-worker web
+compose up -d --build api worker render-worker automation-worker web
 
 echo "[6/6] Verify API, web, and worker containers"
 attempt=0
@@ -58,7 +58,7 @@ until compose exec -T web wget -qO /dev/null http://127.0.0.1:8080/; do
   sleep 2
 done
 
-for service in worker render-worker; do
+for service in worker render-worker automation-worker; do
   if ! compose ps --status running --services | grep -qx "$service"; then
     compose logs --tail=100 "$service" >&2
     echo "$service is not running." >&2
