@@ -25,11 +25,12 @@ def test_calendar_event_crud_is_owner_scoped_and_never_creates_publish_jobs(monk
     AuditEvent.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
     owner_id, other_owner_id = uuid4(), uuid4()
-    channel_id, other_channel_id = uuid4(), uuid4()
+    channel_id, other_channel_id, second_channel_id = uuid4(), uuid4(), uuid4()
     with factory() as session:
         session.add_all([
             Channel(id=channel_id, owner_id=owner_id, youtube_channel_id="UC-calendar", display_name="Calendar"),
             Channel(id=other_channel_id, owner_id=other_owner_id, youtube_channel_id="UC-private", display_name="Private"),
+            Channel(id=second_channel_id, owner_id=owner_id, youtube_channel_id="UC-calendar-2", display_name="Second channel"),
         ])
         session.commit()
 
@@ -115,6 +116,60 @@ def test_calendar_event_crud_is_owner_scoped_and_never_creates_publish_jobs(monk
                 "/calendar/events?starts_at=2026-12-22T00:00:00%2B05:30&ends_at=2026-12-21T00:00:00%2B05:30"
             )
             assert invalid_range.status_code == 422
+
+
+            bulk = client.post("/calendar/events/bulk", json={"events": [
+                {
+                    "channel_id": str(channel_id),
+                    "scheduled_at": "2026-12-22T17:00:00+05:30",
+                    "timezone": "Asia/Kolkata",
+                    "working_title": "First channel batch idea",
+                    "pillar": "Space",
+                    "format": "short",
+                },
+                {
+                    "channel_id": str(second_channel_id),
+                    "scheduled_at": "2026-12-22T18:00:00+05:30",
+                    "timezone": "Asia/Kolkata",
+                    "working_title": "Second channel batch idea",
+                    "pillar": "Science",
+                    "format": "long_form",
+                },
+            ]})
+            assert bulk.status_code == 201
+            assert len(bulk.json()) == 2
+            assert {item["channel_name"] for item in bulk.json()} == {"Calendar", "Second channel"}
+            assert all(item["status"] == "planned" and item["publish_job_id"] is None for item in bulk.json())
+
+            forbidden_batch = client.post("/calendar/events/bulk", json={"events": [{
+                "channel_id": str(other_channel_id),
+                "scheduled_at": "2026-12-23T17:00:00+05:30",
+                "timezone": "Asia/Kolkata",
+                "working_title": "Not owned",
+                "pillar": "General",
+                "format": "short",
+            }]})
+            assert forbidden_batch.status_code == 404
+
+            duplicate_batch = client.post("/calendar/events/bulk", json={"events": [
+                {
+                    "channel_id": str(second_channel_id),
+                    "scheduled_at": "2026-12-24T17:00:00+05:30",
+                    "timezone": "Asia/Kolkata",
+                    "working_title": "Duplicate one",
+                    "pillar": "General",
+                    "format": "short",
+                },
+                {
+                    "channel_id": str(second_channel_id),
+                    "scheduled_at": "2026-12-24T17:00:00+05:30",
+                    "timezone": "Asia/Kolkata",
+                    "working_title": "Duplicate two",
+                    "pillar": "General",
+                    "format": "short",
+                },
+            ]})
+            assert duplicate_batch.status_code == 422
 
             # Calendar events never create publishing jobs; publishing is approval-gated elsewhere.
     finally:
