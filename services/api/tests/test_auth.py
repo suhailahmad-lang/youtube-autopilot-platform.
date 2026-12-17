@@ -123,7 +123,7 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
             assert throttled.headers["Retry-After"] == "900"
 
             # Different email addresses still share a per-client-IP ceiling.
-            for index in range(18):
+            for index in range(17):
                 ip_window_failure = client.post(
                     "/auth/login",
                     json={
