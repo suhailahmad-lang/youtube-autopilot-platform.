@@ -45,8 +45,10 @@ async def upload_channel_media(
         raise HTTPException(status_code=404, detail="Channel not found")
 
     content_type = (file.content_type or "").lower()
-    if content_type not in _VIDEO_TYPES:
-        raise HTTPException(status_code=415, detail="Only MP4, MOV, and WebM uploads are supported")
+    try:
+        extension = video_extension(content_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from None
 
     settings = get_settings()
     root = Path(settings.media_storage_root).resolve()
@@ -58,11 +60,7 @@ async def upload_channel_media(
     except ValueError:
         raise HTTPException(status_code=500, detail="Media storage path is not safe") from None
 
-    extension = validate_video_header(content_type, b"") if False else {
-        "video/mp4": ".mp4",
-        "video/quicktime": ".mov",
-        "video/webm": ".webm",
-    }[content_type]
+    extension = video_extension(content_type)
     object_name = f"{uuid4().hex}{extension}"
     destination = resolved_dir / object_name
     temporary_path: Path | None = None
