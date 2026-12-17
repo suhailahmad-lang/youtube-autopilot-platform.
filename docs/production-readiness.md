@@ -14,14 +14,14 @@ This checklist separates repository implementation from live infrastructure and 
 - [x] Provider-backed narration and scene-art generation adapters, FFmpeg H.264 rendering, MP4 validation, and scene-level estimated subtitle tracks.
 - [x] Render-job recovery for work left in the rendering state for more than three hours.
 - [x] Responsive web dashboard, PWA manifest, Capacitor Android wrapper, and Docker Compose deployment skeleton.
-- [x] CI checks for API lint/tests, web production build, Compose configuration, and database bootstrap shell syntax.
+- [x] Owner-scoped YouTube Analytics sync and daily snapshots for views, watch time, average view duration, subscribers, likes, comments, and shares.
 
 ## Required before a real deployment
 
 - [ ] Provision server infrastructure, DNS, TLS reverse proxy, persistent storage, PostgreSQL backups, monitoring, and alerting.
 - [ ] Set unique production secrets and provider credentials outside Git.
 - [ ] Register the exact Google OAuth redirect URI and configure YouTube Data API access.
-- [ ] Apply database migrations 0001–0013 to a real PostgreSQL database as its administrator.
+- [ ] Apply database migrations 0001–0014 to a real PostgreSQL database as its administrator.
 - [ ] Verify database roles, RLS policies, grants, and claim/recovery functions against PostgreSQL; CI API tests do not replace this verification.
 - [ ] Verify the API, publishing worker, and render worker start and remain healthy against the deployed database and persistent media volume.
 - [ ] Configure the reverse proxy to stream large request bodies and permit the configured upload size.
@@ -33,7 +33,7 @@ This checklist separates repository implementation from live infrastructure and 
 ## Product capabilities still to build or verify
 
 - [ ] Automated topic research, trend/competitor analysis, source verification, and policy-aware factual checks.
-- [ ] YouTube Analytics ingestion and evidence-based performance feedback loops.
+- [ ] Dashboard visualization and evidence-based content-performance feedback loops for the ingested YouTube Analytics snapshots.
 - [ ] Scheduling and calendar automation across channels, with timezone-aware publishing windows.
 - [ ] Production-grade object storage, backup/restore drills, retention policies, and media lifecycle management.
 - [ ] Email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and managed secret/key rotation.
