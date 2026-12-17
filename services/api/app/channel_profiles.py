@@ -411,7 +411,7 @@ class ProductionJobListItem(BaseModel):
     channel_id: UUID
     status: str
     script_snapshot: dict
-    output_media_object_key: str | None
+    media_available: bool
     error_message: str | None
     created_at: str
 
@@ -439,7 +439,7 @@ def list_production_jobs(
             channel_id=job.channel_id,
             status=job.status,
             script_snapshot=job.script_snapshot_json,
-            output_media_object_key=job.output_media_object_key,
+            media_available=bool(job.output_media_object_key),
             error_message=job.error_message,
             created_at=job.created_at.isoformat(),
         )
