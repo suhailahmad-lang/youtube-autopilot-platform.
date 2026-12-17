@@ -110,6 +110,28 @@ class VideoCandidateRecord(Base, TimestampMixin):
     approvals: Mapped[list["ReleaseApprovalRecord"]] = relationship(back_populates="candidate")
 
 
+class ScriptDraftRecord(Base, TimestampMixin):
+    __tablename__ = "script_drafts"
+    __table_args__ = (
+        Index("ix_script_drafts_channel_created", "channel_id", "created_at"),
+        Index("ix_script_drafts_owner_status", "owner_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("channels.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending_review")
+    brief_json: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), nullable=False, default=dict
+    )
+    script_json: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), nullable=False, default=dict
+    )
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class ReleaseApprovalRecord(Base):
     __tablename__ = "release_approvals"
     __table_args__ = (Index("ix_approvals_candidate", "candidate_id", "created_at"),)
