@@ -12,6 +12,8 @@ from app.db.models import (
     AuditEvent,
     CandidateState,
     Channel,
+    PublishJobRecord,
+    PublishJobState,
     ReleaseApprovalRecord,
     VideoCandidateRecord,
 )
@@ -36,6 +38,7 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
     Channel.__table__.create(engine)
     VideoCandidateRecord.__table__.create(engine)
     ReleaseApprovalRecord.__table__.create(engine)
+    PublishJobRecord.__table__.create(engine)
     AuditEvent.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
     owner_id = uuid4()
@@ -122,11 +125,18 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
             )
             assert reviewed.status_code == 200
             assert reviewed.json()["state"] == CandidateState.APPROVED.value
+            assert reviewed.json()["publish_job_id"]
 
             with factory() as session:
                 approval = session.scalar(
                     select(ReleaseApprovalRecord).where(ReleaseApprovalRecord.decision == "approved")
                 )
+                publish_job = session.scalar(select(PublishJobRecord))
+                assert publish_job is not None
+                assert publish_job.state is PublishJobState.QUEUED
+                assert str(publish_job.candidate_id) == revised_candidate["id"]
+                assert publish_job.candidate_version == revised_candidate["version"]
+                assert publish_job.content_sha256 == revised_candidate["content_sha256"]
                 assert approval is not None
                 assert approval.candidate_version == revised_candidate["version"]
                 assert approval.content_sha256 == revised_candidate["content_sha256"]
