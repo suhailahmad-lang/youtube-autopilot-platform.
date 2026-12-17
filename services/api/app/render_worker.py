@@ -17,6 +17,7 @@ from sqlalchemy import select, text
 from app.config import get_settings
 from app.db.models import AuditEvent, ProductionJobRecord
 from app.workflows.narration_generation import generate_narration_audio
+from app.workflows.visual_generation import generate_scene_image
 
 logger = logging.getLogger("youtube_autopilot.render_worker")
 
