@@ -101,6 +101,27 @@ def test_generated_script_is_persisted_and_review_is_owner_scoped(monkeypatch) -
             assert production.json()[0]["status"] == "queued"
             assert production.json()[0]["script_snapshot"] == SCRIPT
 
+            production_id = production.json()[0]["id"]
+            with factory() as session:
+                job = session.get(ProductionJobRecord, __import__("uuid").UUID(production_id))
+                job.status = "render_ready"
+                job.output_media_object_key = "renders/channel/final.mp4"
+                session.commit()
+
+            submitted = client.post(
+                f"/channels/{channel_id}/production-jobs/{production_id}/submit-video-review"
+            )
+            assert submitted.status_code == 200
+            assert submitted.json()["status"] == "awaiting_video_review"
+
+            video_approved = client.post(
+                f"/channels/{channel_id}/production-jobs/{production_id}/video-review",
+                json={"decision": "approved", "note": "Final video checked"},
+            )
+            assert video_approved.status_code == 200
+            assert video_approved.json()["status"] == "video_approved"
+            assert client.get("/publish-jobs").json() == []
+
             duplicate = client.post(
                 f"/channels/{channel_id}/script-drafts/{body['id']}/review",
                 json={"decision": "rejected"},
