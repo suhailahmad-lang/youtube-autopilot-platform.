@@ -5,7 +5,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -124,18 +124,18 @@ def preview_channel_calendar(
 
 class CalendarEventCreate(BaseModel):
     scheduled_at: datetime
-    timezone: str
-    working_title: str
-    pillar: str = "General"
-    format: str
+    timezone: str = Field(min_length=1, max_length=64)
+    working_title: str = Field(min_length=1, max_length=200)
+    pillar: str = Field(default="General", max_length=120)
+    format: str = Field(min_length=1, max_length=24)
 
 
 class CalendarEventUpdate(BaseModel):
     scheduled_at: datetime | None = None
-    timezone: str | None = None
-    working_title: str | None = None
-    pillar: str | None = None
-    format: str | None = None
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)
+    working_title: str | None = Field(default=None, min_length=1, max_length=200)
+    pillar: str | None = Field(default=None, max_length=120)
+    format: str | None = Field(default=None, min_length=1, max_length=24)
 
 
 class CalendarEventResponse(BaseModel):
