@@ -1,12 +1,12 @@
 import hashlib
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
-from uuid import uuid4
 
 from app.db.models import (
     AuditEvent,
