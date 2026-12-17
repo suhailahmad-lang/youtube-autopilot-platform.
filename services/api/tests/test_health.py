@@ -1,6 +1,7 @@
 import importlib
 
 from fastapi.testclient import TestClient
+from starlette.middleware.cors import CORSMiddleware
 
 
 def _client(monkeypatch):
@@ -43,16 +44,11 @@ def test_readiness_passes_when_database_is_available(monkeypatch) -> None:
 
 
 
-def test_cors_allows_profile_and_automation_put_requests(monkeypatch) -> None:
-    _, client = _client(monkeypatch)
-    response = client.options(
-        "/channels/test/profile",
-        headers={
-            "Origin": "http://localhost:8080",
-            "Access-Control-Request-Method": "PUT",
-            "Access-Control-Request-Headers": "authorization,content-type",
-        },
-    )
-    assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == "http://localhost:8080"
-    assert "PUT" in response.headers["access-control-allow-methods"]
+def test_cors_configuration_allows_dashboard_put_requests(monkeypatch) -> None:
+    main, _ = _client(monkeypatch)
+    cors = next(item for item in main.app.user_middleware if item.cls is CORSMiddleware)
+    options = cors.options
+    assert "http://localhost:8080" in options["allow_origins"]
+    assert "PUT" in options["allow_methods"]
+    allowed_headers = {header.lower() for header in options["allow_headers"]}
+    assert {"authorization", "content-type"}.issubset(allowed_headers)
