@@ -78,7 +78,11 @@ def test_youtube_oauth_connect_consumes_state_and_encrypts_refresh_token(monkeyp
     from app import auth, main, youtube_oauth
     from app.db.session import get_db_session
 
-    monkeypatch.setattr(\n        youtube_oauth,\n        "httpx",\n        SimpleNamespace(Client=FakeGoogleClient, HTTPError=httpx.HTTPError),\n    )
+    monkeypatch.setattr(
+        youtube_oauth,
+        "httpx",
+        SimpleNamespace(Client=FakeGoogleClient, HTTPError=httpx.HTTPError),
+    )
     monkeypatch.setattr(youtube_oauth, "set_owner_context", lambda session, owner_id: None)
     engine = create_engine(
         "sqlite://",
