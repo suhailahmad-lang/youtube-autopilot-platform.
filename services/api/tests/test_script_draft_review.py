@@ -14,7 +14,9 @@ from app.db.models import (
     ChannelProfile,
     ProductionJobRecord,
     PublishJobRecord,
+    ReleaseApprovalRecord,
     ScriptDraftRecord,
+    VideoCandidateRecord,
 )
 
 
@@ -54,6 +56,8 @@ def test_generated_script_is_persisted_and_review_is_owner_scoped(monkeypatch, t
     ChannelProfile.__table__.create(engine)
     ScriptDraftRecord.__table__.create(engine)
     ProductionJobRecord.__table__.create(engine)
+    VideoCandidateRecord.__table__.create(engine)
+    ReleaseApprovalRecord.__table__.create(engine)
     PublishJobRecord.__table__.create(engine)
     AuditEvent.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
@@ -137,7 +141,25 @@ def test_generated_script_is_persisted_and_review_is_owner_scoped(monkeypatch, t
             )
             assert video_approved.status_code == 200
             assert video_approved.json()["status"] == "video_approved"
-            assert client.get("/publish-jobs").json() == []
+            assert video_approved.json()["publish_job_id"]
+            publish_jobs = client.get("/publish-jobs")
+            assert publish_jobs.status_code == 200
+            assert len(publish_jobs.json()) == 1
+            queued_publish = publish_jobs.json()[0]
+            assert queued_publish["state"] == "queued"
+            assert queued_publish["candidate_id"]
+            with factory() as session:
+                candidate = session.get(VideoCandidateRecord, __import__("uuid").UUID(queued_publish["candidate_id"]))
+                assert candidate is not None
+                assert candidate.state.value == "approved"
+                assert candidate.metadata_json["privacy_status"] == "private"
+                assert len(candidate.metadata_json["media_sha256"]) == 64
+                approval = session.query(ReleaseApprovalRecord).filter_by(
+                    candidate_id=candidate.id,
+                    decision="approved",
+                    reviewer_owner_id=owner_id,
+                ).one()
+                assert approval.content_sha256 == candidate.content_sha256
 
             duplicate = client.post(
                 f"/channels/{channel_id}/script-drafts/{body['id']}/review",
