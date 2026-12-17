@@ -102,6 +102,20 @@ def test_calendar_event_crud_is_owner_scoped_and_never_creates_publish_jobs(monk
                 "calendar_event.created", "calendar_event.updated", "calendar_event.cancelled"
             }
 
+            portfolio = client.get("/calendar/events?limit=50")
+            assert portfolio.status_code == 200
+            portfolio_rows = portfolio.json()
+            assert len(portfolio_rows) == 1
+            assert portfolio_rows[0]["channel_name"] == "Calendar"
+            assert portfolio_rows[0]["channel_id"] == str(channel_id)
+            filtered = client.get(f"/calendar/events?channel_id={other_channel_id}")
+            assert filtered.status_code == 200
+            assert filtered.json() == []
+            invalid_range = client.get(
+                "/calendar/events?starts_at=2026-12-22T00:00:00%2B05:30&ends_at=2026-12-21T00:00:00%2B05:30"
+            )
+            assert invalid_range.status_code == 422
+
             # Calendar events never create publishing jobs; publishing is approval-gated elsewhere.
     finally:
         main.app.dependency_overrides.clear()
