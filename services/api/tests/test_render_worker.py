@@ -125,3 +125,48 @@ def test_validate_render_metadata_rejects_wrong_orientation_or_missing_audio() -
         validate_render_metadata(metadata, "short", require_audio=False)
     with pytest.raises(RuntimeError, match="audio"):
         validate_render_metadata(metadata, "long", require_audio=True)
+
+
+def test_render_lease_renewal_is_fenced_to_current_attempt() -> None:
+    from uuid import uuid4
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session, sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.db.models import ProductionJobRecord
+    from app.render_worker import _renew_render_lease
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    ProductionJobRecord.__table__.create(engine)
+    factory = sessionmaker(bind=engine, class_=Session)
+    owner_id, channel_id, draft_id, job_id = (uuid4() for _ in range(4))
+    current_token = uuid4()
+    with factory() as session:
+        session.add(
+            ProductionJobRecord(
+                id=job_id,
+                owner_id=owner_id,
+                channel_id=channel_id,
+                script_draft_id=draft_id,
+                status="rendering",
+                script_snapshot_json={"title": "Test render"},
+                render_lease_token=current_token,
+            )
+        )
+        session.commit()
+
+    with factory() as session:
+        assert _renew_render_lease(session, job_id, owner_id, current_token) is True
+        session.commit()
+
+    with factory() as session:
+        assert _renew_render_lease(session, job_id, owner_id, uuid4()) is False
+        assert _renew_render_lease(session, uuid4(), owner_id, current_token) is False
+        session.rollback()
+
+    engine.dispose()
