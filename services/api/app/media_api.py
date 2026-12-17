@@ -302,3 +302,80 @@ def stream_production_media(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+def _thumbnail_signature(draft_id: UUID, owner_id: UUID, expires: int) -> str:
+    settings = get_settings()
+    payload = f"thumbnail:{draft_id}:{owner_id}:{expires}".encode("utf-8")
+    master_key = settings.app_secret_key.get_secret_value().encode("utf-8")
+    key = hmac.new(master_key, b"youtube-autopilot-thumbnail-url-v1", hashlib.sha256).digest()
+    return hmac.new(key, payload, hashlib.sha256).hexdigest()
+
+
+@router.get("/channels/{channel_id}/script-drafts/{draft_id}/thumbnail-url")
+def create_script_thumbnail_url(
+    channel_id: UUID,
+    draft_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> dict[str, str]:
+    """Create a short-lived owner-only preview URL for a private script thumbnail."""
+    from app.db.models import ScriptDraftRecord
+
+    draft = db.scalar(
+        select(ScriptDraftRecord).join(Channel, ScriptDraftRecord.channel_id == Channel.id).where(
+            ScriptDraftRecord.id == draft_id,
+            ScriptDraftRecord.channel_id == channel_id,
+            ScriptDraftRecord.owner_id == user.id,
+            Channel.owner_id == user.id,
+            ScriptDraftRecord.status == "pending_review",
+        )
+    )
+    seo = (draft.script_json or {}).get("seo") if draft else None
+    if not isinstance(seo, dict) or not seo.get("thumbnail_object_key"):
+        raise HTTPException(status_code=404, detail="Thumbnail not found")
+    expires = int(time.time()) + 900
+    signature = _thumbnail_signature(draft.id, user.id, expires)
+    return {"url": f"/channels/{channel_id}/script-drafts/{draft.id}/thumbnail?owner_id={user.id}&expires={expires}&signature={signature}"}
+
+
+@router.get("/channels/{channel_id}/script-drafts/{draft_id}/thumbnail")
+def stream_script_thumbnail(
+    channel_id: UUID,
+    draft_id: UUID,
+    db: Annotated[Session, Depends(get_db_session)],
+    owner_id: UUID,
+    expires: int = Query(gt=0),
+    signature: str = Query(min_length=64, max_length=64),
+):
+    """Stream a thumbnail only through a valid, short-lived owner-bound signature."""
+    from app.db.models import ScriptDraftRecord
+    now = int(time.time())
+    if expires < now or expires > now + 900:
+        raise HTTPException(status_code=403, detail="Media link has expired")
+    if not hmac.compare_digest(_thumbnail_signature(draft_id, owner_id, expires), signature):
+        raise HTTPException(status_code=403, detail="Invalid media link")
+    from app.db.session import set_owner_context
+    set_owner_context(db, owner_id)
+    draft = db.scalar(
+        select(ScriptDraftRecord).join(Channel, ScriptDraftRecord.channel_id == Channel.id).where(
+            ScriptDraftRecord.id == draft_id,
+            ScriptDraftRecord.channel_id == channel_id,
+            ScriptDraftRecord.owner_id == owner_id,
+            Channel.owner_id == owner_id,
+            ScriptDraftRecord.status == "pending_review",
+        )
+    )
+    seo = (draft.script_json or {}).get("seo") if draft else None
+    object_key = seo.get("thumbnail_object_key") if isinstance(seo, dict) else None
+    if not object_key:
+        raise HTTPException(status_code=404, detail="Thumbnail not found")
+    path = _safe_media_path(object_key)
+    if path.suffix.lower() != ".png":
+        raise HTTPException(status_code=404, detail="Thumbnail not found")
+    return FileResponse(
+        path,
+        media_type="image/png",
+        content_disposition_type="inline",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
