@@ -23,3 +23,14 @@ jobs:
         run: ruff check services/api
       - name: Test
         run: pytest
+
+  deploy-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Docker Compose configuration
+        run: |
+          cp .env.production.example .env.production
+          docker compose --env-file .env.production config --quiet
+      - name: Validate database bootstrap shell
+        run: sh -n db/init/01-runtime-role.sh
