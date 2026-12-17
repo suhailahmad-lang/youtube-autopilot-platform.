@@ -180,6 +180,18 @@ Apply `services/api/migrations/0015_calendar_events.sql` after migration 0014, f
 **Important:** editorial calendar events are planning records only. They do not create publish jobs, authorize a YouTube upload, or bypass the final video approval gate. A separate approved release candidate and its approval record are still required before publishing.
 
 
+## Recurring channel content automation
+
+Each channel can opt into recurring editorial-plan generation. The dashboard exposes the controls in **Channels → Recurring content automation**; the owner can enable/pause a schedule and select a 1–30 day interval.
+
+- `GET /channels/{channel_id}/automation` — read the current schedule (new schedules default to off).
+- `PUT /channels/{channel_id}/automation` — set `enabled` and `interval_days`.
+- The dedicated `automation-worker` claims due work through a PostgreSQL `FOR UPDATE SKIP LOCKED` lease function, writes a new owner-scoped content plan, records an audit event, and retries transient failures.
+- This automation creates editorial briefs only. It does not generate or approve scripts, render videos, approve releases, or publish uploads. Every video still requires explicit owner review and approval.
+- Migration `0022_channel_automation_schedules.sql` creates the schedule table, RLS policy, least-privilege worker grants, and the durable due-work claim function.
+
+The worker is included in `docker-compose.yml`, `scripts/deploy-production.sh`, and the production smoke test.
+
 ## Automated video production review and revisions
 
 - Approved script drafts enter the durable production queue and are rendered by the separate render worker.
@@ -187,7 +199,7 @@ Apply `services/api/migrations/0015_calendar_events.sql` after migration 0014, f
 - Final review uses `POST /channels/{channel_id}/production-jobs/{job_id}/video-review` with `approved`, `changes_requested`, or `rejected`. Approval creates the exact media-bound release candidate and queues its publish job; the dashboard confirms that approval queues the YouTube upload (private visibility by default).
 - A change request moves the production job to `revision_requested`. The owner can then call `POST /channels/{channel_id}/production-jobs/{job_id}/revise-video` with a required editorial note. The AI revision adapter receives the previous script and review feedback, validates a complete replacement script, stores the new snapshot, and queues a fresh render. The new render must pass the final video review gate again.
 - Revision generation requires `AI_PROVIDER_BASE_URL`, `AI_PROVIDER_API_KEY`, and `AI_PROVIDER_MODEL`. Provider failures leave the job in `revision_requested`; they do not silently reuse or approve the previous render.
-- Migration `0020_production_revision_state.sql` adds the `revision_requested` state to the PostgreSQL status constraint. Apply all migrations before deploying API and render-worker code.
+- Migration `0020_production_revision_state.sql` adds the `revision_requested` state to the PostgreSQL status constraint. Apply all migrations before deploying API and worker code.
 
 
 
