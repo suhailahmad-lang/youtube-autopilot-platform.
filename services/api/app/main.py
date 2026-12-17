@@ -6,6 +6,7 @@ from app.auth import router as auth_router
 from app.channels import router as channels_router
 from app.config import get_settings
 from app.db.session import database_is_ready
+from app.youtube_oauth import router as youtube_oauth_router
 
 settings = get_settings()
 
@@ -16,6 +17,7 @@ app = FastAPI(
 )
 app.include_router(auth_router)
 app.include_router(channels_router)
+app.include_router(youtube_oauth_router)
 
 app.add_middleware(
     CORSMiddleware,
