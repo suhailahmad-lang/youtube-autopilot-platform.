@@ -52,7 +52,7 @@ def test_channel_automation_is_owner_scoped_and_never_approves_or_publishes(monk
             assert enabled.status_code == 200
             assert enabled.json()["enabled"] is True
             assert enabled.json()["interval_days"] == 3
-            assert "never approves" in enabled.json()["action_notice"]
+            assert "explicit review and approval" in enabled.json()["action_notice"]
 
             current = client.get(f"/channels/{channel_id}/automation")
             assert current.status_code == 200
