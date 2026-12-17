@@ -17,7 +17,7 @@ def send_password_reset_email(recipient: str, token: str) -> None:
     if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
         raise RuntimeError("WEB_APP_URL must be an absolute HTTPS origin or path")
 
-    reset_url = f"{(settings.web_app_url or '').rstrip('/')}/reset-password?{urlencode({'token': token})}"
+    reset_url = f"{(settings.web_app_url or '').rstrip('/')}/reset-password#{urlencode({'token': token})}"
     message = EmailMessage()
     message["Subject"] = "Reset your YouTube Autopilot password"
     message["From"] = settings.smtp_from_email
