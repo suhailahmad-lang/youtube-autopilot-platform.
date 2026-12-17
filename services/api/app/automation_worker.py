@@ -3,15 +3,16 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select, text
 
 from app.config import get_settings
 from app.research_automation import fetch_scheduled_topic_evidence
-from app.db.models import AuditEvent, Channel, ChannelAutomationSchedule, ChannelProfile, ContentPlanRecord
+from app.db.models import AuditEvent, Channel, ChannelAnalyticsSnapshot, ChannelAutomationSchedule, ChannelProfile, ContentPlanRecord
 from app.db.session import SessionFactory, set_owner_context
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
+from app.youtube_analytics import build_analytics_insights
 
 logger = logging.getLogger("youtube_autopilot.automation")
 
@@ -81,6 +82,32 @@ def process_due_schedules() -> int:
                     db.rollback()
                     continue
                 briefs = [_brief_json(item) for item in build_content_briefs(strategy, count=plan_count)]
+                analytics_end = date.today() - timedelta(days=2)
+                analytics_current_start = analytics_end - timedelta(days=6)
+                analytics_previous_end = analytics_current_start - timedelta(days=1)
+                analytics_previous_start = analytics_previous_end - timedelta(days=6)
+                snapshots = list(db.scalars(
+                    select(ChannelAnalyticsSnapshot).where(
+                        ChannelAnalyticsSnapshot.owner_id == owner_id,
+                        ChannelAnalyticsSnapshot.channel_id == channel_id,
+                        ChannelAnalyticsSnapshot.report_date >= analytics_previous_start,
+                        ChannelAnalyticsSnapshot.report_date <= analytics_end,
+                    )
+                ))
+                analytics_insights = build_analytics_insights(
+                    snapshots,
+                    current_start=analytics_current_start,
+                    current_end=analytics_end,
+                    previous_start=analytics_previous_start,
+                    previous_end=analytics_end if not snapshots else analytics_previous_end,
+                )
+                for brief in briefs:
+                    brief["analytics_context"] = {
+                        "changes_percent": analytics_insights["changes_percent"],
+                        "recommendations": analytics_insights["recommendations"],
+                        "days_with_data": analytics_insights["current_period"]["days_with_data"],
+                        "caveat": analytics_insights["caveat"],
+                    }
                 if research_evidence:
                     for index, brief in enumerate(briefs):
                         evidence = research_evidence[index % len(research_evidence)]
