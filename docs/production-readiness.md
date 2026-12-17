@@ -22,13 +22,15 @@ This checklist separates repository implementation from live infrastructure and 
 - [x] On-demand, owner-scoped YouTube topic research with source-linked recent video evidence, view-velocity ranking, and engagement signals.
 - [x] CI checks for API lint/tests, web production build, Compose configuration, and database bootstrap shell syntax.
 - [x] Login throttling uses HMACed email and client-IP buckets; registration is capped at 5 attempts per client IP per hour. Forwarded IP headers are accepted only from explicitly trusted proxy IPs/CIDRs (`TRUSTED_PROXY_IPS`).
+- [x] Password reset uses random single-use tokens stored as SHA-256 digests, a 30-minute configurable expiry, atomic consumption, prior-token invalidation, generic request responses, and per-IP throttling.
+- [x] Password-reset email delivery uses configurable SMTP with TLS enforcement in production; production environment validation requires the web URL and SMTP host/from-address.
 
 ## Required before a real deployment
 
 - [ ] Provision server infrastructure, DNS, TLS reverse proxy, persistent PostgreSQL storage, monitoring, and alerting; configure and verify either persistent filesystem media or a private S3-compatible bucket.
 - [ ] Set unique production secrets and provider credentials outside Git.
 - [ ] Register the exact Google OAuth redirect URI and configure YouTube Data API access.
-- [ ] Apply database migrations 0001–0024 to a real PostgreSQL database as its administrator.
+- [ ] Apply database migrations 0001–0025 to a real PostgreSQL database as its administrator.
 - [ ] Verify database roles, RLS policies, grants, and claim/recovery functions against PostgreSQL; CI API tests do not replace this verification.
 - [ ] Verify the API, publishing worker, render worker, and automation worker start and remain healthy against the deployed database and persistent media volume.
 - [ ] Configure the reverse proxy to stream large request bodies and permit the configured upload size.
@@ -44,7 +46,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Automated recurring cross-channel scheduler orchestration and production worker deployment. Explicit approval-to-calendar-to-timed-publish-job integration is implemented; the live worker and real YouTube timing behavior still require deployment verification.
 - [x] S3-compatible object-storage adapter for private uploads, thumbnail/render writes, signed preview streaming, and publishing-worker materialization; deployment can use IAM roles or explicit credentials.
 - [ ] Provision and verify the production bucket, least-privilege IAM policy, versioning/lifecycle/retention, off-site replication, and bucket backup/restore drills. The local backup script does not snapshot remote S3 buckets.
-- [ ] Email verification, password reset, refresh-token rotation/revocation, and managed secret/key rotation. Database-backed login and registration throttling reuse the HMAC-keyed buckets from migration 0024.
+- [ ] Email verification, refresh-token rotation/revocation, and managed secret/key rotation. Password-reset tokens are implemented in migration 0025; configure a real SMTP relay and verify end-to-end delivery and redemption before launch.
 - [x] Detect ambiguous YouTube upload outcomes (lost response, timeout, or server error) and pause automatic retries in `reconciliation_required` to prevent duplicate uploads.
 - [x] Owner-scoped manual reconciliation endpoint and dashboard controls: verify an existing YouTube video ID to mark the job published, or explicitly confirm absence before re-queueing; both decisions are audited and duplicate reconciliation is rejected.
 - [x] Persist Google resumable-upload session URLs encrypted with AES-256-GCM, bound to the publish-job ID, before sending media bytes; persist only server-acknowledged offsets and query Google's authoritative session range after worker restart.
