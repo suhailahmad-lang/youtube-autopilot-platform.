@@ -279,7 +279,7 @@ def _summarize_snapshots(snapshots: list[ChannelAnalyticsSnapshot]) -> dict:
 
 
 def _percentage_change(current: float, previous: float) -> float | None:
-    if previous == 0:
+    if previous <= 0:
         return None
     return round((current - previous) / previous * 100, 1)
 
@@ -302,7 +302,7 @@ def build_analytics_insights(
     previous = _summarize_snapshots(previous_rows)
     changes = {
         key: _percentage_change(current[key], previous[key])
-        for key in ("views", "watch_hours", "average_view_duration_seconds", "net_subscribers", "engagement_per_view")
+        for key in ("views", "watch_hours", "average_view_duration_seconds", "engagement_per_view")
     }
     recommendations = []
     views_change = changes["views"]
