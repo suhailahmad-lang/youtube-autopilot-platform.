@@ -239,7 +239,7 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
             assert invalid_media_key.status_code == 422
 
             with factory() as session:
-                uncertain_job = session.get(PublishJobRecord, publish_job_id)
+                uncertain_job = session.get(PublishJobRecord, UUID(publish_job_id))
                 uncertain_job.state = PublishJobState.RECONCILIATION_REQUIRED
                 uncertain_job.attempt_count = 3
                 uncertain_job.last_error = "Upload response was lost"
