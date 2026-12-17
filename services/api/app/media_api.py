@@ -5,7 +5,7 @@ import os
 import tempfile
 from pathlib import Path
 from typing import Annotated
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel
@@ -51,7 +51,7 @@ def validate_video_header(content_type: str, header: bytes) -> str:
     status_code=status.HTTP_201_CREATED,
 )
 async def upload_channel_media(
-    channel_id: str,
+    channel_id: UUID,
     user: CurrentUser,
     db: Annotated[Session, Depends(get_db_session)],
     file: Annotated[UploadFile, File()],
