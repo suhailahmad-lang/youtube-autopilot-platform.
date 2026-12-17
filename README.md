@@ -189,6 +189,7 @@ Each channel can opt into recurring editorial-plan generation. The dashboard exp
 - The dedicated `automation-worker` claims due work through a PostgreSQL `FOR UPDATE SKIP LOCKED` lease function, researches recent public YouTube videos through `YOUTUBE_DATA_API_KEY`, ranks evidence by views/day and engagement, attaches source links to review-only briefs, adds recent week-over-week analytics recommendations when snapshots exist, writes an owner-scoped content plan, records an audit event, and retries transient provider failures. If the key is not configured, it records that live research was unavailable and generates strategy-only briefs.
 - This automation creates editorial briefs only. It does not generate or approve scripts, render videos, approve releases, or publish uploads. Every video still requires explicit owner review and approval.
 - Migration `0022_channel_automation_schedules.sql` creates the schedule table, RLS policy, least-privilege worker grants, and the durable due-work claim function.
+- Migration `0023_serial_automation_schedule_claims.sql` limits each worker poll to one schedule claim because the automation worker processes claims serially; this avoids holding leases on later schedules while earlier channels perform external research.
 
 The worker is included in `docker-compose.yml`, `scripts/deploy-production.sh`, and the production smoke test.
 
