@@ -3,8 +3,28 @@ from email.message import EmailMessage
 import smtplib
 import ssl
 from urllib.parse import urlencode, urlparse
+import ipaddress
 
 from app.config import get_settings
+
+
+def _validated_web_app_url(settings) -> str:
+    """Require HTTPS except for loopback-only personal development installs."""
+    value = (settings.web_app_url or "").strip()
+    parsed = urlparse(value)
+    if not parsed.netloc or parsed.username or parsed.password:
+        raise RuntimeError("WEB_APP_URL must be an absolute URL without credentials")
+    if parsed.scheme == "https":
+        return value.rstrip("/")
+    if parsed.scheme == "http" and settings.app_env != "production":
+        host = (parsed.hostname or "").lower()
+        try:
+            is_loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            is_loopback = False
+        if is_loopback:
+            return value.rstrip("/")
+    raise RuntimeError("WEB_APP_URL must use HTTPS; HTTP is allowed only for loopback development")
 
 
 def send_password_reset_email(recipient: str, token: str) -> None:
@@ -13,11 +33,8 @@ def send_password_reset_email(recipient: str, token: str) -> None:
     if not all(value and value.strip() for value in required):
         raise RuntimeError("Password-reset email delivery is not configured")
 
-    parsed = urlparse(settings.web_app_url or "")
-    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
-        raise RuntimeError("WEB_APP_URL must be an absolute HTTPS origin or path")
-
-    reset_url = f"{(settings.web_app_url or '').rstrip('/')}/reset-password#{urlencode({'token': token})}"
+    web_app_url = _validated_web_app_url(settings)
+    reset_url = f"{web_app_url}/reset-password#{urlencode({'token': token})}"
     message = EmailMessage()
     message["Subject"] = "Reset your YouTube Autopilot password"
     message["From"] = settings.smtp_from_email
@@ -62,10 +79,8 @@ def send_email_verification_email(recipient: str, token: str) -> None:
     required = (settings.smtp_host, settings.smtp_from_email, settings.web_app_url)
     if not all(value and value.strip() for value in required):
         raise RuntimeError("Email verification delivery is not configured")
-    parsed = urlparse(settings.web_app_url or "")
-    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
-        raise RuntimeError("WEB_APP_URL must be an absolute HTTPS URL")
-    verification_url = f"{(settings.web_app_url or '').rstrip('/')}/verify-email#token={token}"
+    web_app_url = _validated_web_app_url(settings)
+    verification_url = f"{web_app_url}/verify-email#token={token}"
     message = EmailMessage()
     message["Subject"] = "Verify your YouTube Autopilot account"
     message["From"] = settings.smtp_from_email
