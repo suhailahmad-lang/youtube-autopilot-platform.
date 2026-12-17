@@ -125,6 +125,8 @@ def sync_channel_analytics(
     start, end = _date_range(start_date, end_date)
     set_owner_context(db, user.id)
     channel = _owned_channel(db, user.id, channel_id)
+    # Release the DB transaction before making outbound Google requests.
+    db.commit()
     settings = get_settings()
     if not all((settings.google_oauth_client_id, settings.google_oauth_client_secret)):
         raise HTTPException(
@@ -182,6 +184,7 @@ def sync_channel_analytics(
             detail="YouTube Analytics returned an invalid report",
         ) from None
 
+    set_owner_context(db, user.id)
     for report_day, metrics in daily_rows:
         snapshot = db.scalar(
             select(ChannelAnalyticsSnapshot).where(
