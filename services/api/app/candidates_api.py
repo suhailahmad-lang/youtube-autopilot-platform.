@@ -1,6 +1,6 @@
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.auth import CurrentUser
 from app.db.models import (
     AuditEvent,
+    CalendarEventRecord,
     CandidateState,
     Channel,
     PublishJobRecord,
@@ -48,6 +49,7 @@ class CandidateCreate(BaseModel):
 class CandidateReview(BaseModel):
     decision: Literal["approved", "rejected", "changes_requested"]
     note: str | None = Field(default=None, max_length=5000)
+    calendar_event_id: UUID | None = None
 
 
 class CandidateResponse(BaseModel):
@@ -319,6 +321,35 @@ def review_candidate(
             detail="Only candidates in review can receive a review decision",
         ) from None
 
+    calendar_event = None
+    if payload.calendar_event_id is not None:
+        if decision is not CandidateStatus.APPROVED:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="A calendar event can only be linked when approving a release",
+            )
+        calendar_event = db.scalar(
+            select(CalendarEventRecord)
+            .where(
+                CalendarEventRecord.id == payload.calendar_event_id,
+                CalendarEventRecord.channel_id == candidate.channel_id,
+                CalendarEventRecord.owner_id == user.id,
+                CalendarEventRecord.status == "planned",
+                CalendarEventRecord.publish_job_id.is_(None),
+            )
+            .with_for_update()
+        )
+        if calendar_event is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Available calendar event not found for this channel",
+            )
+        if calendar_event.scheduled_at <= datetime.now(timezone.utc):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The selected calendar event is in the past",
+            )
+
     candidate.state = CandidateState(target.value)
     db.add(
         ReleaseApprovalRecord(
@@ -347,9 +378,23 @@ def review_candidate(
                 content_sha256=candidate.content_sha256,
                 idempotency_key=idempotency_key,
                 state=PublishJobState.QUEUED,
+                **({"scheduled_at": calendar_event.scheduled_at} if calendar_event else {}),
             )
             db.add(publish_job)
             db.flush()
+
+    if calendar_event is not None and publish_job is not None:
+        calendar_event.status = "scheduled"
+        calendar_event.publish_job_id = publish_job.id
+        db.add(AuditEvent(
+            owner_id=user.id,
+            channel_id=candidate.channel_id,
+            actor_id=str(user.id),
+            action="calendar_event.linked_to_publish_job",
+            resource_type="calendar_event",
+            resource_id=str(calendar_event.id),
+            details_json={"publish_job_id": str(publish_job.id), "scheduled_at": calendar_event.scheduled_at.isoformat()},
+        ))
 
     db.add(
         AuditEvent(
@@ -363,6 +408,7 @@ def review_candidate(
                 "version": candidate.version,
                 "content_sha256": candidate.content_sha256,
                 "publish_job_id": str(publish_job.id) if publish_job else None,
+                "calendar_event_id": str(calendar_event.id) if calendar_event else None,
             },
         )
     )
