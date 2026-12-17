@@ -1,0 +1,124 @@
+from typing import Annotated, Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.auth import CurrentUser
+from app.db.models import AuditEvent, Channel, ChannelProfile
+from app.db.session import get_db_session
+
+router = APIRouter(prefix="/channels", tags=["channel strategy"])
+
+
+class ChannelProfileUpsert(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    niche: str = Field(min_length=2, max_length=160)
+    target_audience: str = Field(default="", max_length=2000)
+    primary_language: str = Field(default="English", min_length=2, max_length=64)
+    content_pillars: list[str] = Field(default_factory=list, max_length=12)
+    brand_voice: str = Field(default="Clear and engaging", min_length=2, max_length=120)
+    default_video_format: Literal["short", "long_form", "both"] = "both"
+    videos_per_week: int = Field(default=5, ge=1, le=21)
+    timezone: str = Field(default="Asia/Kolkata", min_length=1, max_length=64)
+
+    @field_validator("content_pillars")
+    @classmethod
+    def clean_content_pillars(cls, values: list[str]) -> list[str]:
+        cleaned = [value.strip() for value in values if value.strip()]
+        if any(len(value) > 100 for value in cleaned):
+            raise ValueError("Each content pillar must be 100 characters or fewer")
+        if len({value.casefold() for value in cleaned}) != len(cleaned):
+            raise ValueError("Content pillars must be unique")
+        return cleaned
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError:
+            raise ValueError("A valid IANA timezone is required") from None
+        return value
+
+
+class ChannelProfileResponse(ChannelProfileUpsert):
+    channel_id: UUID
+
+
+def _channel_or_404(db: Session, channel_id: UUID, owner_id: UUID) -> Channel:
+    channel = db.scalar(
+        select(Channel).where(Channel.id == channel_id, Channel.owner_id == owner_id)
+    )
+    if channel is None:
+        raise HTTPException(status_code=404, detail="Channel not found")
+    return channel
+
+
+def _response(profile: ChannelProfile) -> ChannelProfileResponse:
+    return ChannelProfileResponse(
+        channel_id=profile.channel_id,
+        niche=profile.niche,
+        target_audience=profile.target_audience,
+        primary_language=profile.primary_language,
+        content_pillars=profile.content_pillars,
+        brand_voice=profile.brand_voice,
+        default_video_format=profile.default_video_format,
+        videos_per_week=profile.videos_per_week,
+        timezone=profile.timezone,
+    )
+
+
+@router.get("/{channel_id}/profile", response_model=ChannelProfileResponse)
+def get_channel_profile(
+    channel_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> ChannelProfileResponse:
+    _channel_or_404(db, channel_id, user.id)
+    profile = db.get(ChannelProfile, channel_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Channel strategy has not been configured")
+    return _response(profile)
+
+
+@router.put("/{channel_id}/profile", response_model=ChannelProfileResponse)
+def save_channel_profile(
+    channel_id: UUID,
+    payload: ChannelProfileUpsert,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> ChannelProfileResponse:
+    channel = _channel_or_404(db, channel_id, user.id)
+    profile = db.get(ChannelProfile, channel_id)
+    if profile is None:
+        profile = ChannelProfile(channel_id=channel.id, **payload.model_dump())
+        db.add(profile)
+        action = "channel.profile_created"
+    else:
+        for key, value in payload.model_dump().items():
+            setattr(profile, key, value)
+        action = "channel.profile_updated"
+
+    db.add(
+        AuditEvent(
+            owner_id=user.id,
+            channel_id=channel.id,
+            actor_id=str(user.id),
+            action=action,
+            resource_type="channel_profile",
+            resource_id=str(channel.id),
+            details_json={
+                "niche": payload.niche,
+                "default_video_format": payload.default_video_format,
+                "videos_per_week": payload.videos_per_week,
+            },
+        )
+    )
+    db.commit()
+    db.refresh(profile)
+    return _response(profile)
