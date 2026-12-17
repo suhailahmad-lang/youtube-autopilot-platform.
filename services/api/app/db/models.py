@@ -209,6 +209,7 @@ class ProductionJobRecord(Base, TimestampMixin):
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     render_attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     retry_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    render_lease_token: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
 
 
 class ReleaseApprovalRecord(Base):
