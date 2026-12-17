@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     app_name: str = "YouTube Autopilot Platform API"
     app_version: str = "0.1.0"
     app_secret_key: SecretStr
+    auth_token_ttl_minutes: int = 30
     database_url: str
     cors_origins: str = "http://localhost:3000"
 
