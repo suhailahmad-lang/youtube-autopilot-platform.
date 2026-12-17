@@ -88,3 +88,48 @@ def test_generate_video_script_requires_https():
                 brief={},
                 strategy={},
             )
+
+
+def test_revise_video_script_includes_review_feedback_and_previous_script():
+    from app.workflows.script_generation import revise_video_script
+
+    def handler(request):
+        body = json.loads(request.content)
+        user_prompt = body["messages"][1]["content"]
+        assert "Clarify the key explanation" in user_prompt
+        assert "Previous draft title" in user_prompt
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps(VALID_SCRIPT)}}]},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        revised = revise_video_script(
+            client=client,
+            base_url="https://ai.example/v1",
+            api_key="test-secret",
+            model="test-model",
+            brief={"format": "short", "working_title": "Basics"},
+            strategy={"niche": "Learning", "primary_language": "English"},
+            previous_script={"title": "Previous draft title", "narration": "Old narration"},
+            revision_request="Clarify the key explanation",
+        )
+
+    assert revised["title"] == VALID_SCRIPT["title"]
+
+
+def test_revise_video_script_requires_review_feedback():
+    from app.workflows.script_generation import revise_video_script
+
+    with httpx.Client() as client:
+        with pytest.raises(ValueError, match="non-empty revision request"):
+            revise_video_script(
+                client=client,
+                base_url="https://ai.example/v1",
+                api_key="test-secret",
+                model="test-model",
+                brief={"format": "short"},
+                strategy={},
+                previous_script={},
+                revision_request="  ",
+            )
