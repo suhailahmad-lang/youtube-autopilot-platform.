@@ -20,6 +20,20 @@ jobs:
         working-directory: apps/web
     steps:
       - uses: actions/checkout@v4
+      - name: Validate production API URL
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+        run: |
+          case "$NEXT_PUBLIC_API_URL" in
+            https://*) ;;
+            *) echo "NEXT_PUBLIC_API_URL must be a public HTTPS origin"; exit 1 ;;
+          esac
+          case "$NEXT_PUBLIC_API_URL" in
+            *localhost*|*127.0.0.1*|*.local*)
+              echo "NEXT_PUBLIC_API_URL cannot point to a local development host"
+              exit 1
+              ;;
+          esac
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
