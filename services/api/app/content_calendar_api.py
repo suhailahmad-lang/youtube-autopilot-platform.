@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
-from app.db.models import AuditEvent, CalendarEventRecord, Channel, ChannelProfile, ContentPlanRecord
+from app.db.models import AuditEvent, CalendarEventRecord, Channel, ChannelProfile, ContentPlanRecord, PublishJobRecord, PublishJobState
 from app.db.session import get_db_session, set_owner_context
 from app.workflows.content_calendar import build_calendar_slots
 from app.workflows.content_planning import ChannelStrategy, ContentBrief, build_content_briefs
@@ -149,6 +149,7 @@ class CalendarEventResponse(BaseModel):
     pillar: str
     format: str
     status: str
+    publish_job_id: UUID | None = None
 
 
 def _validate_event_fields(scheduled_at: datetime | None, timezone_name: str | None, video_format: str | None) -> None:
@@ -258,15 +259,30 @@ def update_calendar_event(
     changes = payload.model_dump(exclude_unset=True)
     if any(value is None for value in changes.values()):
         raise HTTPException(status_code=422, detail="Calendar event fields cannot be null")
-    _validate_event_fields(changes.get("scheduled_at"), changes.get("timezone"), changes.get("format"))
+    target_scheduled_at = changes.get("scheduled_at", event.scheduled_at)
+    target_timezone = changes.get("timezone", event.timezone)
+    target_format = changes.get("format", event.format)
+    _validate_event_fields(target_scheduled_at, target_timezone, target_format)
     if "working_title" in changes:
         changes["working_title"] = changes["working_title"].strip()
         if not changes["working_title"]:
             raise HTTPException(status_code=422, detail="working_title cannot be empty")
     if "pillar" in changes:
         changes["pillar"] = changes["pillar"].strip() or "General"
+    linked_job = None
+    if event.publish_job_id is not None:
+        linked_job = db.scalar(select(PublishJobRecord).where(
+            PublishJobRecord.id == event.publish_job_id,
+            PublishJobRecord.owner_id == user.id,
+        ).with_for_update())
+        if linked_job is None or linked_job.state not in {
+            PublishJobState.QUEUED, PublishJobState.RETRYABLE_FAILED
+        }:
+            raise HTTPException(status_code=409, detail="This publish job has already started or finished")
     for key, value in changes.items():
         setattr(event, key, value)
+    if linked_job is not None and "scheduled_at" in changes:
+        linked_job.scheduled_at = changes["scheduled_at"]
     try:
         db.flush()
         db.add(AuditEvent(
@@ -302,6 +318,16 @@ def cancel_calendar_event(
     ))
     if event is None:
         raise HTTPException(status_code=404, detail="Calendar event not found")
+    linked_job = None
+    if event.publish_job_id is not None:
+        linked_job = db.scalar(select(PublishJobRecord).where(
+            PublishJobRecord.id == event.publish_job_id,
+            PublishJobRecord.owner_id == user.id,
+        ).with_for_update())
+        if linked_job is not None:
+            if linked_job.state not in {PublishJobState.QUEUED, PublishJobState.RETRYABLE_FAILED}:
+                raise HTTPException(status_code=409, detail="This publish job has already started or finished")
+            linked_job.state = PublishJobState.CANCELLED
     event.status = "cancelled"
     db.add(AuditEvent(
         owner_id=user.id,
