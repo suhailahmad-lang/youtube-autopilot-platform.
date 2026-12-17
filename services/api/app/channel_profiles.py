@@ -30,7 +30,7 @@ from app.db.models import (
 )
 from app.db.session import get_db_session
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
-from app.workflows.script_generation import ScriptGenerationError, generate_video_script
+from app.workflows.script_generation import ScriptGenerationError, generate_video_script, revise_video_script
 from app.workflows.seo_generation import SeoGenerationError, generate_seo_package
 from app.workflows.visual_generation import VisualGenerationError, generate_thumbnail_image
 
@@ -509,6 +509,10 @@ class ProductionVideoReview(BaseModel):
     note: str | None = Field(default=None, max_length=5000)
 
 
+class ProductionVideoRevision(BaseModel):
+    note: str = Field(min_length=5, max_length=5000)
+
+
 @router.post("/{channel_id}/production-jobs/{job_id}/submit-video-review", response_model=ProductionJobListItem)
 def submit_production_video_for_review(
     channel_id: UUID,
@@ -657,7 +661,7 @@ def review_production_video(
         next_status = "video_approved"
         job.error_message = None
     elif payload.decision == "changes_requested":
-        next_status = "render_ready"
+        next_status = "revision_requested"
         job.error_message = payload.note or "Changes requested during final video review"
     else:
         next_status = "failed"
@@ -691,6 +695,90 @@ def review_production_video(
         error_message=job.error_message,
         created_at=job.created_at.isoformat(),
         publish_job_id=publish_job.id if publish_job else None,
+    )
+
+
+
+@router.post("/{channel_id}/production-jobs/{job_id}/revise-video", response_model=ProductionJobListItem)
+def revise_production_video(
+    channel_id: UUID, job_id: UUID, payload: ProductionVideoRevision,
+    user: CurrentUser, db: Annotated[Session, Depends(get_db_session)],
+) -> ProductionJobListItem:
+    """Generate a replacement script and enqueue a new render after review feedback."""
+    _channel_or_404(db, channel_id, user.id)
+    job = db.scalar(
+        select(ProductionJobRecord).where(
+            ProductionJobRecord.id == job_id,
+            ProductionJobRecord.channel_id == channel_id,
+            ProductionJobRecord.owner_id == user.id,
+        ).with_for_update()
+    )
+    if job is None:
+        raise HTTPException(status_code=404, detail="Production job not found")
+    if job.status != "revision_requested":
+        raise HTTPException(status_code=409, detail="Only videos with requested changes can be revised")
+
+    profile = db.get(ChannelProfile, channel_id)
+    if profile is None:
+        raise HTTPException(status_code=409, detail="Configure this channel strategy before revising the script")
+    settings = get_settings()
+    if not (settings.ai_provider_base_url and settings.ai_provider_api_key and settings.ai_provider_model):
+        raise HTTPException(status_code=503, detail="AI script provider is not configured on the server")
+
+    previous_script = dict(job.script_snapshot_json or {})
+    draft = db.get(ScriptDraftRecord, job.script_draft_id)
+    brief = dict(draft.brief_json or {}) if draft is not None else {}
+    video_format = previous_script.get("video_format") or previous_script.get("format") or brief.get("format") or "short"
+    brief["format"] = video_format
+    strategy = {
+        "niche": profile.niche, "target_audience": profile.target_audience,
+        "primary_language": profile.primary_language,
+        "content_pillars": profile.content_pillars or [], "brand_voice": profile.brand_voice,
+    }
+    try:
+        with httpx.Client(timeout=120.0) as client:
+            revised_script = revise_video_script(
+                client=client, base_url=settings.ai_provider_base_url,
+                api_key=settings.ai_provider_api_key.get_secret_value(),
+                model=settings.ai_provider_model, brief=brief, strategy=strategy,
+                previous_script=previous_script, revision_request=payload.note,
+            )
+    except (ScriptGenerationError, ValueError):
+        raise HTTPException(
+            status_code=502,
+            detail="AI provider could not create a valid script revision; the existing review state was preserved",
+        ) from None
+
+    revised_script["video_format"] = video_format
+    revised_script["revision_note"] = payload.note
+    old_media_key = job.output_media_object_key
+    job.script_snapshot_json = revised_script
+    job.status = "queued"
+    job.output_media_object_key = None
+    job.error_message = None
+    job.render_attempt_count = 0
+    job.retry_after = None
+    db.add(AuditEvent(
+        owner_id=user.id, channel_id=channel_id, actor_id=str(user.id),
+        action="production_video.revision_generated", resource_type="production_job",
+        resource_id=str(job.id),
+        details_json={"review_note": payload.note, "render_requeued": True},
+    ))
+    db.commit()
+    db.refresh(job)
+
+    if old_media_key:
+        try:
+            from app.media_api import _safe_media_path
+            _safe_media_path(old_media_key).unlink(missing_ok=True)
+        except HTTPException:
+            pass
+
+    return ProductionJobListItem(
+        id=job.id, script_draft_id=job.script_draft_id, channel_id=job.channel_id,
+        status=job.status, script_snapshot=job.script_snapshot_json,
+        media_available=False, error_message=job.error_message,
+        created_at=job.created_at.isoformat(),
     )
 
 
