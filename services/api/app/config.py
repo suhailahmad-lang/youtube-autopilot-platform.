@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     auth_token_ttl_minutes: int = Field(default=30, gt=0, le=1440)
     database_url: str
     cors_origins: str = "http://localhost:3000"
+    trusted_proxy_ips: str = ""
     google_oauth_client_id: str | None = None
     youtube_data_api_key: SecretStr | None = None
     google_oauth_client_secret: SecretStr | None = None
