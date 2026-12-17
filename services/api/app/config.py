@@ -79,6 +79,11 @@ class Settings(BaseSettings):
             raise ValueError("YOUTUBE_TOKEN_ENCRYPTION_KEY must decode to exactly 32 bytes")
         return value
 
+    @field_validator("media_s3_secret_access_key", "media_s3_session_token", mode="before")
+    @classmethod
+    def empty_s3_secrets_to_none(cls, value):
+        return None if value == "" else value
+
     @field_validator("media_storage_backend")
     @classmethod
     def validate_media_storage_backend(cls, value: str) -> str:
