@@ -239,12 +239,15 @@ def process_one_job(worker_id: str) -> bool:
                     settings.media_storage_root, candidate.media_object_key
                 )
                 verify_media_integrity(media_path, candidate)
-                result = upload_video_resumable(
-                    client=client,
-                    access_token=access_token,
-                    media_path=media_path,
-                    candidate=candidate,
-                )
+
+            # Do not hold a database connection/transaction during the network upload.
+            # The lease heartbeat uses its own short-lived session while this runs.
+            result = upload_video_resumable(
+                client=client,
+                access_token=access_token,
+                media_path=media_path,
+                candidate=candidate,
+            )
 
         # Persist the YouTube ID and candidate state together only after confirmed success.
         with _session_factory() as db:
