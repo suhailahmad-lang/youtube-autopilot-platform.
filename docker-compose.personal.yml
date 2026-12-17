@@ -1,0 +1,5 @@
+# Local-only personal stack. Caddy is disabled; API and dashboard bind to localhost.
+services:
+  caddy:
+    profiles:
+      - remote
