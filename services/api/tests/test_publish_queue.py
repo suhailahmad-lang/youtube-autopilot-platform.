@@ -112,6 +112,12 @@ def test_publish_worker_guard_requires_exact_approval_and_connected_channel(monk
                 session, claimed_job=claimed, worker_id="worker-2"
             )
 
+        expired = replace(claimed, lease_expires_at=now - timedelta(seconds=1))
+        with pytest.raises(PublishJobNotReadyError, match="lease has expired"):
+            load_approved_publish_context(
+                session, claimed_job=expired, worker_id="worker-1"
+            )
+
         tampered = replace(claimed, content_sha256="c" * 64)
         with pytest.raises(PublishJobNotReadyError, match="approved release snapshot"):
             load_approved_publish_context(
