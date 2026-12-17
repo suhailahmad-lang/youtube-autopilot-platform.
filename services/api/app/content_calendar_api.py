@@ -387,7 +387,11 @@ def list_portfolio_calendar_events(
     statement = (
         select(CalendarEventRecord, Channel.display_name)
         .join(Channel, Channel.id == CalendarEventRecord.channel_id)
-        .where(CalendarEventRecord.owner_id == user.id, Channel.owner_id == user.id)
+        .where(
+            CalendarEventRecord.owner_id == user.id,
+            Channel.owner_id == user.id,
+            CalendarEventRecord.status != "cancelled",
+        )
     )
     if channel_id is not None:
         statement = statement.where(CalendarEventRecord.channel_id == channel_id)
