@@ -39,6 +39,7 @@ from app.youtube_credentials import (
     decrypt_youtube_refresh_token,
     decrypt_youtube_upload_session,
     encrypt_youtube_upload_session,
+    encrypt_youtube_refresh_token,
 )
 from app.media_storage import download_file, storage_backend
 from app.youtube_upload import (
@@ -57,6 +58,20 @@ def _session_factory():
     from app.db.session import SessionFactory
 
     return SessionFactory()
+
+
+
+def _persist_rotated_refresh_token(*, channel_id: UUID, owner_id: UUID, old_ciphertext: str, new_refresh_token: str) -> None:
+    """Atomically replace a rotated Google refresh token, encrypted at rest."""
+    from app.db.session import set_owner_context
+    ciphertext, key_version = encrypt_youtube_refresh_token(new_refresh_token, channel_id)
+    with _session_factory() as db:
+        set_owner_context(db, owner_id)
+        result = db.execute(update(Channel).where(Channel.id == channel_id, Channel.owner_id == owner_id, Channel.oauth_refresh_token_ciphertext == old_ciphertext).values(oauth_refresh_token_ciphertext=ciphertext, oauth_key_version=key_version))
+        if result.rowcount != 1:
+            db.rollback()
+            raise YoutubeUploadError("Google refresh token changed concurrently; reconnect the channel before retrying")
+        db.commit()
 
 
 def resolve_media_path(storage_root: str | Path, object_key: str) -> Path:
@@ -359,6 +374,7 @@ def process_one_job(worker_id: str) -> bool:
                 client_id=settings.google_oauth_client_id,
                 client_secret=settings.google_oauth_client_secret.get_secret_value(),
                 refresh_token=refresh_token,
+                on_refresh_token=lambda rotated: _persist_rotated_refresh_token(channel_id=channel_id, owner_id=owner_id, old_ciphertext=refresh_ciphertext, new_refresh_token=rotated),
             )
 
             # Re-check lease and approval after token exchange and directly before upload.
