@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.config import get_settings
 from app.db.models import (
     AuditEvent,
     CandidateState,
@@ -18,6 +19,8 @@ from app.db.models import (
 )
 from app.publish_queue import PublishJobNotReadyError
 from app.worker import (
+    _persist_upload_progress,
+    _persist_upload_session,
     _record_outcome_unknown,
     resolve_media_path,
     retry_delay_seconds,
@@ -163,3 +166,113 @@ def test_ambiguous_upload_is_paused_for_reconciliation(monkeypatch) -> None:
         assert event.details_json["automatic_retry_paused"] is True
 
     engine.dispose()
+
+
+def test_worker_persists_encrypted_upload_session_and_acknowledged_offset(monkeypatch) -> None:
+    import base64
+
+    import app.db.session as db_session
+    from app.youtube_credentials import decrypt_youtube_upload_session
+
+    monkeypatch.setenv("APP_SECRET_KEY", "test-only-secret-not-used-for-production")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://test:test@127.0.0.1:5432/test_database",
+    )
+    monkeypatch.setenv(
+        "YOUTUBE_TOKEN_ENCRYPTION_KEY",
+        base64.urlsafe_b64encode(b"p" * 32).decode("ascii"),
+    )
+    monkeypatch.setenv("YOUTUBE_TOKEN_KEY_VERSION", "worker-test-v1")
+    get_settings.cache_clear()
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Channel.__table__.create(engine)
+    VideoCandidateRecord.__table__.create(engine)
+    PublishJobRecord.__table__.create(engine)
+    AuditEvent.__table__.create(engine)
+    factory = sessionmaker(bind=engine, class_=Session)
+    monkeypatch.setattr("app.worker._session_factory", lambda: factory())
+    monkeypatch.setattr(db_session, "set_owner_context", lambda session, owner_id: None)
+
+    owner_id = uuid4()
+    channel_id = uuid4()
+    candidate_id = uuid4()
+    job_id = uuid4()
+    upload_url = "https://www.googleapis.com/upload/session/private-capability"
+    with factory() as session:
+        session.add(
+            Channel(
+                id=channel_id,
+                owner_id=owner_id,
+                youtube_channel_id="UC-session-test",
+                display_name="Session Test",
+                status="connected",
+            )
+        )
+        session.add(
+            VideoCandidateRecord(
+                id=candidate_id,
+                channel_id=channel_id,
+                candidate_key="session-test",
+                version=1,
+                video_format="short",
+                state=CandidateState.APPROVED,
+                title="Approved video",
+                description="",
+                media_object_key="media/session.mp4",
+                metadata_json={},
+                content_sha256="c" * 64,
+            )
+        )
+        session.add(
+            PublishJobRecord(
+                id=job_id,
+                owner_id=owner_id,
+                channel_id=channel_id,
+                candidate_id=candidate_id,
+                candidate_version=1,
+                content_sha256="c" * 64,
+                idempotency_key="d" * 64,
+                state=PublishJobState.PROCESSING,
+                attempt_count=1,
+                locked_by="worker-session",
+            )
+        )
+        session.commit()
+
+    try:
+        _persist_upload_session(
+            job_id=job_id,
+            owner_id=owner_id,
+            worker_id="worker-session",
+            upload_url=upload_url,
+            total_bytes=4096,
+        )
+        with factory() as session:
+            job = session.get(PublishJobRecord, job_id)
+            assert job.upload_session_ciphertext != upload_url
+            assert job.upload_session_key_version == "worker-test-v1"
+            assert job.upload_offset == 0
+            assert job.upload_total_bytes == 4096
+            assert decrypt_youtube_upload_session(
+                job.upload_session_ciphertext, job_id, job.upload_session_key_version
+            ) == upload_url
+
+        _persist_upload_progress(
+            job_id=job_id,
+            owner_id=owner_id,
+            worker_id="worker-session",
+            offset=2048,
+            total_bytes=4096,
+        )
+        with factory() as session:
+            job = session.get(PublishJobRecord, job_id)
+            assert job.upload_offset == 2048
+    finally:
+        get_settings.cache_clear()
+        engine.dispose()
