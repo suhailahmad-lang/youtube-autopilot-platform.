@@ -1,0 +1,307 @@
+"""Approval-gated YouTube publishing worker.
+
+Run with: python -m app.worker
+The worker uses a durable database lease and revalidates the exact approval
+snapshot immediately before starting an upload.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import socket
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from uuid import UUID
+
+import httpx
+from sqlalchemy import update
+
+from app.config import get_settings
+from app.db.models import (
+    AuditEvent,
+    CandidateState,
+    Channel,
+    PublishJobRecord,
+    PublishJobState,
+    VideoCandidateRecord,
+)
+from app.db.session import SessionFactory
+from app.publish_queue import (
+    PublishJobNotReadyError,
+    claim_next_publish_job,
+    load_approved_publish_context,
+)
+from app.youtube_credentials import decrypt_youtube_refresh_token
+from app.youtube_upload import (
+    YoutubeReauthorizationRequired,
+    YoutubeUploadError,
+    refresh_access_token,
+    upload_video_resumable,
+)
+
+logger = logging.getLogger("youtube_autopilot.worker")
+
+
+def resolve_media_path(storage_root: str | Path, object_key: str) -> Path:
+    """Resolve an object key beneath the configured media root; reject traversal/symlinks."""
+    root = Path(storage_root).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("Configured media storage root is not a directory")
+    key = Path(object_key)
+    if key.is_absolute() or not object_key or "\\" in object_key:
+        raise ValueError("Media object key must be a non-empty relative path")
+    if any(part in {"", ".", ".."} for part in object_key.split("/")):
+        raise ValueError("Media object key contains an unsafe path segment")
+    target = (root / key).resolve(strict=True)
+    try:
+        target.relative_to(root)
+    except ValueError:
+        raise ValueError("Media object resolves outside the configured storage root") from None
+    if not target.is_file():
+        raise ValueError("Media object is not a regular file")
+    return target
+
+
+def retry_delay_seconds(attempt_count: int) -> int:
+    """Bounded exponential backoff with deterministic timing."""
+    if attempt_count < 1:
+        raise ValueError("attempt_count must be positive")
+    return min(3600, 30 * (2 ** min(attempt_count - 1, 7)))
+
+
+def _record_failure(
+    *,
+    job_id: UUID,
+    owner_id: UUID,
+    worker_id: str,
+    attempt_count: int,
+    message: str,
+    permanent: bool,
+    channel_id: UUID | None = None,
+    reauthorization_required: bool = False,
+) -> None:
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    terminal = permanent or attempt_count >= settings.publish_max_attempts
+    with SessionFactory() as db:
+        from app.db.session import set_owner_context
+
+        set_owner_context(db, owner_id)
+        values = {
+            "state": (
+                PublishJobState.PERMANENTLY_FAILED
+                if terminal
+                else PublishJobState.RETRYABLE_FAILED
+            ),
+            "last_error": message[:1000],
+            "locked_by": None,
+            "lease_expires_at": None,
+            "scheduled_at": now + timedelta(seconds=retry_delay_seconds(attempt_count)),
+        }
+        result = db.execute(
+            update(PublishJobRecord)
+            .where(
+                PublishJobRecord.id == job_id,
+                PublishJobRecord.owner_id == owner_id,
+                PublishJobRecord.state == PublishJobState.PROCESSING,
+                PublishJobRecord.locked_by == worker_id,
+            )
+            .values(**values)
+        )
+        if result.rowcount == 1:
+            if reauthorization_required and channel_id is not None:
+                db.execute(
+                    update(Channel)
+                    .where(Channel.id == channel_id, Channel.owner_id == owner_id)
+                    .values(status="reauthorization_required")
+                )
+            db.add(
+                AuditEvent(
+                    owner_id=owner_id,
+                    channel_id=channel_id,
+                    actor_id=f"worker:{worker_id}",
+                    action="publish_job.failed",
+                    resource_type="publish_job",
+                    resource_id=str(job_id),
+                    details_json={
+                        "attempt_count": attempt_count,
+                        "permanent": terminal,
+                        "reauthorization_required": reauthorization_required,
+                        "error": message[:500],
+                    },
+                )
+            )
+            db.commit()
+
+
+def process_one_job(worker_id: str) -> bool:
+    """Claim and process one due job. Returns False when the queue is empty."""
+    with SessionFactory() as db:
+        claimed = claim_next_publish_job(db, worker_id=worker_id)
+        if claimed is None:
+            db.rollback()
+            return False
+        db.commit()
+
+    try:
+        with SessionFactory() as db:
+            context = load_approved_publish_context(
+                db, claimed_job=claimed, worker_id=worker_id
+            )
+            media_path = resolve_media_path(
+                get_settings().media_storage_root,
+                context.candidate.media_object_key,
+            )
+            refresh_ciphertext = context.channel.oauth_refresh_token_ciphertext
+            key_version = context.channel.oauth_key_version
+            channel_id = context.channel.id
+            owner_id = context.channel.owner_id
+            if not refresh_ciphertext or not key_version:
+                raise PublishJobNotReadyError("YouTube refresh token is not available")
+            refresh_token = decrypt_youtube_refresh_token(
+                refresh_ciphertext, channel_id, key_version
+            )
+            candidate = context.candidate
+
+        settings = get_settings()
+        if not settings.google_oauth_client_id or not settings.google_oauth_client_secret:
+            raise YoutubeUploadError("YouTube OAuth client credentials are not configured")
+
+        with httpx.Client(timeout=120.0) as client:
+            access_token = refresh_access_token(
+                client=client,
+                client_id=settings.google_oauth_client_id,
+                client_secret=settings.google_oauth_client_secret.get_secret_value(),
+                refresh_token=refresh_token,
+            )
+
+            # Re-check lease and approval after token exchange and directly before upload.
+            with SessionFactory() as db:
+                context = load_approved_publish_context(
+                    db, claimed_job=claimed, worker_id=worker_id
+                )
+                candidate = context.candidate
+                media_path = resolve_media_path(
+                    settings.media_storage_root, candidate.media_object_key
+                )
+                result = upload_video_resumable(
+                    client=client,
+                    access_token=access_token,
+                    media_path=media_path,
+                    candidate=candidate,
+                )
+
+        # Persist the YouTube ID and candidate state together only after confirmed success.
+        with SessionFactory() as db:
+            from app.db.session import set_owner_context
+
+            set_owner_context(db, owner_id)
+            job_result = db.execute(
+                update(PublishJobRecord)
+                .where(
+                    PublishJobRecord.id == claimed.id,
+                    PublishJobRecord.owner_id == owner_id,
+                    PublishJobRecord.state == PublishJobState.PROCESSING,
+                    PublishJobRecord.locked_by == worker_id,
+                    PublishJobRecord.lease_expires_at > datetime.now(timezone.utc),
+                )
+                .values(
+                    state=PublishJobState.SUCCEEDED,
+                    youtube_video_id=result.video_id,
+                    last_error=None,
+                    locked_by=None,
+                    lease_expires_at=None,
+                )
+            )
+            if job_result.rowcount != 1:
+                db.rollback()
+                logger.error("Upload completed but job lease was lost; job=%s", claimed.id)
+                return True
+            db.execute(
+                update(VideoCandidateRecord)
+                .where(
+                    VideoCandidateRecord.id == claimed.candidate_id,
+                    VideoCandidateRecord.channel_id == claimed.channel_id,
+                    VideoCandidateRecord.version == claimed.candidate_version,
+                    VideoCandidateRecord.content_sha256 == claimed.content_sha256,
+                    VideoCandidateRecord.state == CandidateState.APPROVED,
+                )
+                .values(state=CandidateState.PUBLISHED)
+            )
+            db.add(
+                AuditEvent(
+                    owner_id=owner_id,
+                    channel_id=claimed.channel_id,
+                    actor_id=f"worker:{worker_id}",
+                    action="publish_job.succeeded",
+                    resource_type="publish_job",
+                    resource_id=str(claimed.id),
+                    details_json={
+                        "youtube_video_id": result.video_id,
+                        "candidate_id": str(claimed.candidate_id),
+                        "candidate_version": claimed.candidate_version,
+                    },
+                )
+            )
+            db.commit()
+        logger.info("Publish job completed: job=%s video_id=%s", claimed.id, result.video_id)
+        return True
+
+    except YoutubeReauthorizationRequired as exc:
+        _record_failure(
+            job_id=claimed.id,
+            owner_id=claimed.owner_id,
+            worker_id=worker_id,
+            attempt_count=claimed.attempt_count,
+            message=str(exc),
+            permanent=True,
+            channel_id=claimed.channel_id,
+            reauthorization_required=True,
+        )
+        logger.warning("YouTube reauthorization required for channel=%s", claimed.channel_id)
+    except PublishJobNotReadyError as exc:
+        _record_failure(
+            job_id=claimed.id,
+            owner_id=claimed.owner_id,
+            worker_id=worker_id,
+            attempt_count=claimed.attempt_count,
+            message=str(exc),
+            permanent=True,
+            channel_id=claimed.channel_id,
+        )
+        logger.warning("Publish job rejected by final approval check: job=%s", claimed.id)
+    except (YoutubeUploadError, httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
+        _record_failure(
+            job_id=claimed.id,
+            owner_id=claimed.owner_id,
+            worker_id=worker_id,
+            attempt_count=claimed.attempt_count,
+            message=f"{type(exc).__name__}: {exc}",
+            permanent=False,
+            channel_id=claimed.channel_id,
+        )
+        logger.exception("Publish job failed: job=%s", claimed.id)
+    return True
+
+
+def main() -> None:
+    settings = get_settings()
+    worker_id = os.getenv("WORKER_ID") or f"{socket.gethostname()}-{os.getpid()}"
+    logging.basicConfig(
+        level=os.getenv("LOG_LEVEL", "INFO"),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    logger.info("YouTube publish worker starting: worker_id=%s", worker_id)
+    while True:
+        try:
+            processed = process_one_job(worker_id)
+        except Exception:
+            logger.exception("Unexpected worker loop failure")
+            processed = True
+        if not processed:
+            time.sleep(settings.worker_poll_seconds)
+
+
+if __name__ == "__main__":
+    main()
