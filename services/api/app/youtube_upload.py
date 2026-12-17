@@ -175,7 +175,23 @@ def upload_video_resumable(
                     raise YoutubeUploadError("YouTube response did not include a video ID")
                 return YoutubeUploadResult(video_id=video_id, status=str(status))
             if response.status_code == 308:
-                offset = end + 1
+                accepted_range = response.headers.get("Range", "")
+                if not accepted_range.startswith("bytes=0-"):
+                    raise YoutubeUploadError(
+                        "YouTube returned an invalid resumable-upload range"
+                    )
+                try:
+                    acknowledged = int(accepted_range.removeprefix("bytes=0-"))
+                except ValueError:
+                    raise YoutubeUploadError(
+                        "YouTube returned an invalid resumable-upload range"
+                    ) from None
+                if acknowledged < offset or acknowledged > end:
+                    raise YoutubeUploadError(
+                        "YouTube acknowledged an unexpected media byte range"
+                    )
+                offset = acknowledged + 1
+                media.seek(offset)
                 continue
             if response.is_error:
                 raise YoutubeUploadError(
