@@ -140,3 +140,16 @@ A Docker Compose deployment skeleton is included for PostgreSQL, API, worker, an
 6. For an Android debug APK, set the repository Actions variable `NEXT_PUBLIC_API_URL` to the public HTTPS API origin and run the Android APK workflow. A signed release APK requires a protected signing key and a separate release-signing step.
 
 The Compose database init script runs only when PostgreSQL initializes a fresh data volume. For an existing database, provision `youtube_api` and `youtube_worker` with separate passwords and grant them database connect/schema usage before running migration 0006. Never delete a production volume to rerun initialization.
+
+
+## SEO metadata and thumbnail creative briefs
+
+Pending script drafts can request a provider-backed SEO package through
+`POST /channels/{channel_id}/script-drafts/{draft_id}/generate-seo`. The
+owner-scoped endpoint saves a validated SEO title, description, tags, hashtags,
+thumbnail concept, and image-generation prompt into the draft and records an
+audit event. The dashboard exposes the saved package in the script review
+inbox. This creates a creative brief, not a rendered thumbnail image; image
+generation and thumbnail review remain a separate production step. SEO output
+is a draft and must be checked for accuracy before use. The configured
+`AI_PROVIDER_*` credentials are required.
