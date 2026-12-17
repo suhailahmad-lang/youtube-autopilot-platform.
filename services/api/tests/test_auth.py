@@ -160,6 +160,10 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
                 json={"token": reset_token, "new_password": "a-new-secure-password"},
             )
             assert reset_confirmed.status_code == 200
+            revoked_session = client.get(
+                "/auth/me", headers={"Authorization": f"Bearer {token}"}
+            )
+            assert revoked_session.status_code == 401
             replayed_reset = client.post(
                 "/auth/password-reset/confirm",
                 json={"token": reset_token, "new_password": "another-secure-password"},
