@@ -184,7 +184,7 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
                 )
                 publish_job = session.scalar(select(PublishJobRecord))
                 assert publish_job is not None
-                assert publish_job.state is PublishJobState.QUEUED
+                assert publish_job.state is PublishJobState.CANCELLED
                 assert str(publish_job.candidate_id) == revised_candidate["id"]
                 assert publish_job.candidate_version == revised_candidate["version"]
                 assert publish_job.content_sha256 == revised_candidate["content_sha256"]
