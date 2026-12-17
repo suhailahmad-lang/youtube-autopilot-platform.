@@ -117,7 +117,6 @@ def finish_youtube_connection(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired OAuth state")
     owner_id = state_record.owner_id
     db.commit()
-    set_owner_context(db, owner_id)
 
     try:
         with httpx.Client(timeout=15.0) as client:
@@ -157,6 +156,7 @@ def finish_youtube_connection(
             detail="The authorized Google account has no accessible YouTube channel",
         )
 
+    set_owner_context(db, owner_id)
     connected: list[dict[str, str]] = []
     for item in channel_items:
         youtube_id = item.get("id")
