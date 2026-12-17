@@ -5,6 +5,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
 from app.db.models import Channel
@@ -21,7 +22,11 @@ def test_channel_management_is_scoped_to_authenticated_owner(monkeypatch) -> Non
     from app import auth, main
     from app.db.session import get_db_session
 
-    engine = create_engine("sqlite://")
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     Channel.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
     owner_id = uuid4()
