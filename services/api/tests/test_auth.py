@@ -1,0 +1,65 @@
+from collections.abc import Generator
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.config import get_settings
+from app.db.models import User
+from app.db.session import get_db_session
+
+
+def test_register_login_and_authenticated_profile(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", "test-only-secret-not-used-for-production")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://test:test@127.0.0.1:5432/test_database",
+    )
+    get_settings.cache_clear()
+
+    from app import auth, main
+
+    engine = create_engine("sqlite://")
+    User.__table__.create(engine)
+    test_session_factory = sessionmaker(bind=engine, class_=Session)
+
+    def override_db() -> Generator[Session, None, None]:
+        with test_session_factory() as session:
+            yield session
+
+    monkeypatch.setattr(auth, "set_owner_context", lambda session, owner_id: None)
+    main.app.dependency_overrides[get_db_session] = override_db
+    try:
+        with TestClient(main.app) as client:
+            registration = client.post(
+                "/auth/register",
+                json={"email": "Owner@Example.com", "password": "a-secure-test-password"},
+            )
+            assert registration.status_code == 201
+            account = registration.json()
+            assert account["email"] == "owner@example.com"
+            assert "password" not in account
+
+            duplicate = client.post(
+                "/auth/register",
+                json={"email": "owner@example.com", "password": "a-secure-test-password"},
+            )
+            assert duplicate.status_code == 409
+
+            login = client.post(
+                "/auth/login",
+                json={"email": "OWNER@example.com", "password": "a-secure-test-password"},
+            )
+            assert login.status_code == 200
+            token = login.json()["access_token"]
+
+            profile = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+            assert profile.status_code == 200
+            assert profile.json() == account
+
+            unauthenticated = client.get("/auth/me")
+            assert unauthenticated.status_code == 401
+    finally:
+        main.app.dependency_overrides.clear()
+        engine.dispose()
+        get_settings.cache_clear()
