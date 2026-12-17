@@ -83,3 +83,19 @@ def test_non_https_provider_endpoint_is_rejected(tmp_path: Path) -> None:
     result = run_validator(tmp_path, values)
     assert result.returncode == 1
     assert "TTS_PROVIDER_BASE_URL" in result.stdout
+
+
+def test_malformed_encryption_key_is_rejected(tmp_path: Path) -> None:
+    values = valid_environment()
+    values["YOUTUBE_TOKEN_ENCRYPTION_KEY"] = "not-valid-base64-%%%!"
+    result = run_validator(tmp_path, values)
+    assert result.returncode == 1
+    assert "URL-safe base64" in result.stdout
+
+
+def test_example_provider_domains_are_rejected(tmp_path: Path) -> None:
+    values = valid_environment()
+    values["AI_PROVIDER_BASE_URL"] = "https://api.example.net/v1"
+    result = run_validator(tmp_path, values)
+    assert result.returncode == 1
+    assert "AI_PROVIDER_BASE_URL" in result.stdout
