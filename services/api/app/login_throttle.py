@@ -19,6 +19,52 @@ MAX_LOGIN_ATTEMPTS_PER_IP = 30
 MAX_REGISTRATION_ATTEMPTS_PER_IP = 5
 
 
+
+def consume_password_reset_attempt(session: Session, client_ip: str | None) -> int:
+    """Consume a separate one-hour password-reset request bucket per client IP."""
+    if not client_ip:
+        return 0
+    table = LoginAttemptBucket.__table__
+    dialect = session.get_bind().dialect.name
+    now = func.now()
+    if dialect == "postgresql":
+        insert = pg_insert(LoginAttemptBucket)
+        cutoff = func.now() - text("INTERVAL '1 hour'")
+    elif dialect == "sqlite":
+        insert = sqlite_insert(LoginAttemptBucket)
+        cutoff = func.datetime("now", "-1 hour")
+    else:
+        raise RuntimeError("Password-reset throttling requires PostgreSQL or SQLite")
+    statement = insert.values(
+        key_hash=_bucket_key("password-reset:ip:" + client_ip),
+        window_started_at=now,
+        attempts=1,
+    ).on_conflict_do_update(
+        index_elements=[table.c.key_hash],
+        set_={
+            "window_started_at": case(
+                (table.c.window_started_at <= cutoff, now),
+                else_=table.c.window_started_at,
+            ),
+            "attempts": case(
+                (table.c.window_started_at <= cutoff, 1),
+                else_=table.c.attempts + 1,
+            ),
+        },
+    ).returning(table.c.attempts)
+    attempts = int(session.scalar(statement) or 0)
+    if dialect == "postgresql":
+        session.execute(delete(LoginAttemptBucket).where(
+            table.c.window_started_at < func.now() - text("INTERVAL '1 day'")
+        ))
+    else:
+        session.execute(delete(LoginAttemptBucket).where(
+            table.c.window_started_at < func.datetime("now", "-1 day")
+        ))
+    session.commit()
+    return attempts
+
+
 def consume_registration_attempt(session: Session, client_ip: str | None) -> int:
     """Consume a one-hour registration bucket for a known client IP."""
     if not client_ip:
