@@ -206,6 +206,8 @@ class ProductionJobRecord(Base, TimestampMixin):
     )
     output_media_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    render_attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    retry_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ReleaseApprovalRecord(Base):
