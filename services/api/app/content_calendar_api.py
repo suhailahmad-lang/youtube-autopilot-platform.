@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
-from app.db.models import AuditEvent, CalendarEventRecord, Channel, ChannelProfile, ContentPlanRecord
+from app.db.models import AuditEvent, CalendarEventRecord, Channel, ChannelProfile, ContentPlanRecord, PublishJobRecord, PublishJobState
 from app.db.session import get_db_session, set_owner_context
 from app.workflows.content_calendar import build_calendar_slots
 from app.workflows.content_planning import ChannelStrategy, ContentBrief, build_content_briefs
@@ -178,6 +178,32 @@ def _owned_channel(db: Session, channel_id: UUID, owner_id: UUID) -> Channel:
     return channel
 
 
+def _reschedule_linked_publish_job(db: Session, job_id: UUID, owner_id: UUID, scheduled_at: datetime) -> bool:
+    if db.get_bind().dialect.name == "sqlite":
+        job = db.get(PublishJobRecord, job_id)
+        if job is None or job.owner_id != owner_id or job.state not in {PublishJobState.QUEUED, PublishJobState.RETRYABLE_FAILED}:
+            return False
+        job.scheduled_at = scheduled_at
+        return True
+    return bool(db.scalar(
+        text("SELECT public.reschedule_queued_publish_job(:job_id, :owner_id, :scheduled_at)"),
+        {"job_id": job_id, "owner_id": owner_id, "scheduled_at": scheduled_at},
+    ))
+
+
+def _cancel_linked_publish_job(db: Session, job_id: UUID, owner_id: UUID) -> bool:
+    if db.get_bind().dialect.name == "sqlite":
+        job = db.get(PublishJobRecord, job_id)
+        if job is None or job.owner_id != owner_id or job.state not in {PublishJobState.QUEUED, PublishJobState.RETRYABLE_FAILED}:
+            return False
+        job.state = PublishJobState.CANCELLED
+        return True
+    return bool(db.scalar(
+        text("SELECT public.cancel_queued_publish_job(:job_id, :owner_id)"),
+        {"job_id": job_id, "owner_id": owner_id},
+    ))
+
+
 @router.get("/{channel_id}/calendar/events", response_model=list[CalendarEventResponse])
 def list_calendar_events(
     channel_id: UUID,
@@ -270,9 +296,8 @@ def update_calendar_event(
     if "pillar" in changes:
         changes["pillar"] = changes["pillar"].strip() or "General"
     if event.publish_job_id is not None and "scheduled_at" in changes:
-        rescheduled = db.scalar(
-            text("SELECT public.reschedule_queued_publish_job(:job_id, :owner_id, :scheduled_at)"),
-            {"job_id": event.publish_job_id, "owner_id": user.id, "scheduled_at": changes["scheduled_at"]},
+        rescheduled = _reschedule_linked_publish_job(
+            db, event.publish_job_id, user.id, changes["scheduled_at"]
         )
         if not rescheduled:
             raise HTTPException(status_code=409, detail="This publish job has already started or finished")
@@ -316,10 +341,7 @@ def cancel_calendar_event(
     if event.status == "cancelled":
         return event
     if event.publish_job_id is not None:
-        cancelled = db.scalar(
-            text("SELECT public.cancel_queued_publish_job(:job_id, :owner_id)"),
-            {"job_id": event.publish_job_id, "owner_id": user.id},
-        )
+        cancelled = _cancel_linked_publish_job(db, event.publish_job_id, user.id)
         if not cancelled:
             raise HTTPException(status_code=409, detail="This publish job has already started or finished")
     event.status = "cancelled"
