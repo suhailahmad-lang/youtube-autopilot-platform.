@@ -1,3 +1,8 @@
+import os
+
+os.environ.setdefault("APP_SECRET_KEY", "test-only-secret-not-used-for-production")
+os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://test:test@127.0.0.1:5432/test_database")
+
 from datetime import datetime, timezone
 
 from app.topic_research import normalize_video_evidence
