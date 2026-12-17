@@ -28,7 +28,7 @@ def _session_factory():
     return SessionFactory
 
 
-def __set_owner_context(db, owner_id):
+def _set_owner_context(db, owner_id):
     from app.db.session import set_owner_context
     set_owner_context(db, owner_id)
 
@@ -140,7 +140,7 @@ def process_one_job() -> bool:
             db.rollback()
             return False
         job_id, owner_id, channel_id = claimed["id"], claimed["owner_id"], claimed["channel_id"]
-        set_owner_context(db, owner_id)
+        _set_owner_context(db, owner_id)
         snapshot = dict(claimed["script_snapshot_json"] or {})
         db.commit()
 
@@ -150,7 +150,7 @@ def process_one_job() -> bool:
     try:
         render_storyboard(snapshot, output, str(snapshot.get("video_format") or snapshot.get("format") or "short"))
         with SessionFactory() as db:
-            set_owner_context(db, owner_id)
+            _set_owner_context(db, owner_id)
             current = db.scalar(
                 select(ProductionJobRecord).where(
                     ProductionJobRecord.id == job_id,
