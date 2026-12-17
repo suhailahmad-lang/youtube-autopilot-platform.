@@ -170,6 +170,16 @@ def list_channel_candidates(
     return [_response(candidate) for candidate in candidates]
 
 
+
+@router.get("/candidates/{candidate_id}", response_model=CandidateResponse)
+def get_candidate(
+    candidate_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> CandidateResponse:
+    return _response(_owned_candidate(db, candidate_id, user.id))
+
+
 @router.post("/candidates/{candidate_id}/submit", response_model=CandidateResponse)
 def submit_candidate_for_review(
     candidate_id: UUID,
