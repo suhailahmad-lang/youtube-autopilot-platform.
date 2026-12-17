@@ -12,7 +12,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [x] SEO metadata and thumbnail creative briefs, provider-backed landscape thumbnail generation, and dashboard preview.
 - [x] PostgreSQL publishing queue, atomic claims, worker leases, bounded retry handling, and separate API/worker database roles.
 - [x] Provider-backed narration and scene-art generation adapters, FFmpeg H.264 rendering, MP4 validation, and scene-level estimated subtitle tracks.
-- [x] Render-job recovery for work left in the rendering state for more than three hours.
+- [x] Render-job recovery for work left in the rendering state for more than three hours, plus three-attempt bounded retry with exponential backoff for transient rendering failures.
 - [x] Responsive web dashboard, PWA manifest, Capacitor Android wrapper, and Docker Compose deployment skeleton.
 - [x] Owner-scoped YouTube Analytics sync and daily snapshots for views, watch time, average view duration, subscribers, likes, comments, and shares.
 - [x] Owner-scoped weekly analytics comparisons and directional content-performance recommendations.
@@ -27,7 +27,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Provision server infrastructure, DNS, TLS reverse proxy, persistent storage, PostgreSQL backups, monitoring, and alerting.
 - [ ] Set unique production secrets and provider credentials outside Git.
 - [ ] Register the exact Google OAuth redirect URI and configure YouTube Data API access.
-- [ ] Apply database migrations 0001–0016 to a real PostgreSQL database as its administrator.
+- [ ] Apply database migrations 0001–0017 to a real PostgreSQL database as its administrator.
 - [ ] Verify database roles, RLS policies, grants, and claim/recovery functions against PostgreSQL; CI API tests do not replace this verification.
 - [ ] Verify the API, publishing worker, and render worker start and remain healthy against the deployed database and persistent media volume.
 - [ ] Configure the reverse proxy to stream large request bodies and permit the configured upload size.
