@@ -58,3 +58,20 @@ def test_estimated_srt_handles_empty_script() -> None:
     from app.render_worker import build_estimated_srt
 
     assert build_estimated_srt({"scenes": []}, 5.0) == ""
+
+
+def test_render_retry_delay_uses_bounded_exponential_backoff() -> None:
+    from app.render_worker import render_retry_delay_seconds
+
+    assert render_retry_delay_seconds(1) == 60
+    assert render_retry_delay_seconds(2) == 120
+    assert render_retry_delay_seconds(3) == 240
+    assert render_retry_delay_seconds(8) == 1800
+
+
+def test_render_retry_delay_rejects_non_positive_attempts() -> None:
+    import pytest
+    from app.render_worker import render_retry_delay_seconds
+
+    with pytest.raises(ValueError, match="positive"):
+        render_retry_delay_seconds(0)
