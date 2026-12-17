@@ -6,13 +6,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
-from app.db.models import LoginAttemptBucket, User
+from app.db.models import LoginAttemptBucket, PasswordResetToken, User
 
 
 def test_register_login_and_authenticated_profile(monkeypatch) -> None:
     # Configure settings before importing the DB session module, which creates
     # its engine at import time.
     monkeypatch.setenv("APP_SECRET_KEY", "test-only-secret-not-used-for-production")
+    monkeypatch.setenv("WEB_APP_URL", "https://app.example.test")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM_EMAIL", "no-reply@example.test")
     monkeypatch.setenv(
         "DATABASE_URL",
         "postgresql+psycopg://test:test@127.0.0.1:5432/test_database",
@@ -29,6 +32,7 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
     )
     User.__table__.create(engine)
     LoginAttemptBucket.__table__.create(engine)
+    PasswordResetToken.__table__.create(engine)
     test_session_factory = sessionmaker(bind=engine, class_=Session)
 
     def override_db() -> Generator[Session, None, None]:
@@ -122,6 +126,55 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
             )
             assert ip_throttled.status_code == 429
             assert ip_throttled.headers["Retry-After"] == "900"
+
+            # Password reset responses do not disclose whether an email exists.
+            from app import email_delivery
+
+            delivered_tokens: list[tuple[str, str]] = []
+            monkeypatch.setattr(
+                email_delivery,
+                "send_password_reset_email",
+                lambda recipient, token: delivered_tokens.append((recipient, token)),
+            )
+            reset_known = client.post(
+                "/auth/password-reset/request",
+                json={"email": "owner@example.com"},
+            )
+            reset_unknown = client.post(
+                "/auth/password-reset/request",
+                json={"email": "not-registered@example.com"},
+            )
+            assert reset_known.status_code == reset_unknown.status_code == 200
+            assert reset_known.json() == reset_unknown.json()
+            assert len(delivered_tokens) == 1
+            recipient, reset_token = delivered_tokens[0]
+            assert recipient == "owner@example.com"
+
+            with test_session_factory() as session:
+                stored_reset = session.query(PasswordResetToken).one()
+                assert stored_reset.token_hash != reset_token
+                assert len(stored_reset.token_hash) == 64
+
+            reset_confirmed = client.post(
+                "/auth/password-reset/confirm",
+                json={"token": reset_token, "new_password": "a-new-secure-password"},
+            )
+            assert reset_confirmed.status_code == 200
+            replayed_reset = client.post(
+                "/auth/password-reset/confirm",
+                json={"token": reset_token, "new_password": "another-secure-password"},
+            )
+            assert replayed_reset.status_code == 400
+            old_password_login = client.post(
+                "/auth/login",
+                json={"email": "owner@example.com", "password": "a-secure-test-password"},
+            )
+            assert old_password_login.status_code == 401
+            new_password_login = client.post(
+                "/auth/login",
+                json={"email": "owner@example.com", "password": "a-new-secure-password"},
+            )
+            assert new_password_login.status_code == 200
 
             unauthenticated = client.get("/auth/me")
             assert unauthenticated.status_code == 401
