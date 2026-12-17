@@ -21,7 +21,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [x] Timezone-aware editorial calendar previews and persistent owner-scoped calendar events with CRUD, soft cancellation, conflict protection, audit events, and a unified owner-scoped portfolio calendar API/dashboard view with atomic multi-channel batch creation. Explicit candidate approval can link an event to a timed publish job; queued jobs stay synchronized when rescheduled or cancelled. Calendar records never bypass approval.
 - [x] On-demand, owner-scoped YouTube topic research with source-linked recent video evidence, view-velocity ranking, and engagement signals.
 - [x] CI checks for API lint/tests, web production build, Compose configuration, and database bootstrap shell syntax.
-- [x] Login throttling uses HMACed email and client-IP buckets; forwarded IP headers are accepted only from explicitly trusted proxy IPs/CIDRs (`TRUSTED_PROXY_IPS`).
+- [x] Login throttling uses HMACed email and client-IP buckets; registration is capped at 5 attempts per client IP per hour. Forwarded IP headers are accepted only from explicitly trusted proxy IPs/CIDRs (`TRUSTED_PROXY_IPS`).
 
 ## Required before a real deployment
 
@@ -44,7 +44,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Automated recurring cross-channel scheduler orchestration and production worker deployment. Explicit approval-to-calendar-to-timed-publish-job integration is implemented; the live worker and real YouTube timing behavior still require deployment verification.
 - [x] S3-compatible object-storage adapter for private uploads, thumbnail/render writes, signed preview streaming, and publishing-worker materialization; deployment can use IAM roles or explicit credentials.
 - [ ] Provision and verify the production bucket, least-privilege IAM policy, versioning/lifecycle/retention, off-site replication, and bucket backup/restore drills. The local backup script does not snapshot remote S3 buckets.
-- [ ] Email verification, password reset, registration abuse controls, refresh-token rotation/revocation, and managed secret/key rotation. Database-backed login throttling (10 attempts per email per 15-minute window) is implemented in migration 0024.
+- [ ] Email verification, password reset, refresh-token rotation/revocation, and managed secret/key rotation. Database-backed login and registration throttling reuse the HMAC-keyed buckets from migration 0024.
 - [x] Detect ambiguous YouTube upload outcomes (lost response, timeout, or server error) and pause automatic retries in `reconciliation_required` to prevent duplicate uploads.
 - [x] Owner-scoped manual reconciliation endpoint and dashboard controls: verify an existing YouTube video ID to mark the job published, or explicitly confirm absence before re-queueing; both decisions are audited and duplicate reconciliation is rejected.
 - [x] Persist Google resumable-upload session URLs encrypted with AES-256-GCM, bound to the publish-job ID, before sending media bytes; persist only server-acknowledged offsets and query Google's authoritative session range after worker restart.
