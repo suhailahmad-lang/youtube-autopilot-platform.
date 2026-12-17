@@ -8,7 +8,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
-from app.db.models import AuditEvent, Channel, ChannelProfile, ProductionJobRecord, ScriptDraftRecord
+from app.db.models import (
+    AuditEvent,
+    Channel,
+    ChannelProfile,
+    ProductionJobRecord,
+    PublishJobRecord,
+    ScriptDraftRecord,
+)
 
 
 SCRIPT = {
@@ -46,6 +53,7 @@ def test_generated_script_is_persisted_and_review_is_owner_scoped(monkeypatch) -
     ChannelProfile.__table__.create(engine)
     ScriptDraftRecord.__table__.create(engine)
     ProductionJobRecord.__table__.create(engine)
+    PublishJobRecord.__table__.create(engine)
     AuditEvent.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
     owner_id, other_owner_id = uuid4(), uuid4()
