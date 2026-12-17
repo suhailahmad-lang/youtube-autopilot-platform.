@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     tts_provider_api_key: SecretStr | None = None
     tts_provider_model: str | None = None
     tts_provider_voice: str | None = None
+    visual_provider_base_url: str | None = None
+    visual_provider_api_key: SecretStr | None = None
+    visual_provider_model: str | None = None
 
     @field_validator(
         "google_oauth_client_id",
