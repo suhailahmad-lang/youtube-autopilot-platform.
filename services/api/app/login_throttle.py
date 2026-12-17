@@ -14,15 +14,16 @@ from app.config import get_settings
 from app.db.models import LoginAttemptBucket
 
 MAX_LOGIN_ATTEMPTS = 10
+MAX_LOGIN_ATTEMPTS_PER_IP = 30
 
 
-def _bucket_key(email: str) -> str:
+def _bucket_key(identifier: str) -> str:
     secret = get_settings().app_secret_key.get_secret_value().encode("utf-8")
-    return hmac.new(secret, email.strip().lower().encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.new(secret, identifier.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def consume_login_attempt(session: Session, email: str) -> int:
-    """Atomically consume one attempt and return the active-window count."""
+def consume_login_attempt(session: Session, email: str, client_ip: str | None = None) -> tuple[int, int]:
+    """Atomically consume email and (when available) client-IP windows."""
     table = LoginAttemptBucket.__table__
     dialect = session.get_bind().dialect.name
     now = func.now()
@@ -35,25 +36,30 @@ def consume_login_attempt(session: Session, email: str) -> int:
     else:
         raise RuntimeError("Login throttling requires PostgreSQL or SQLite")
 
-    statement = insert.values(
-        key_hash=_bucket_key(email),
-        window_started_at=now,
-        attempts=1,
-    )
-    statement = statement.on_conflict_do_update(
-        index_elements=[table.c.key_hash],
-        set_={
-            "window_started_at": case(
-                (table.c.window_started_at <= cutoff, now),
-                else_=table.c.window_started_at,
-            ),
-            "attempts": case(
-                (table.c.window_started_at <= cutoff, 1),
-                else_=table.c.attempts + 1,
-            ),
-        },
-    ).returning(table.c.attempts)
-    attempts = session.scalar(statement)
+    identifiers = [("email:", email.strip().lower())]
+    if client_ip:
+        identifiers.append(("ip:", client_ip))
+    counts = []
+    for prefix, identifier in identifiers:
+        statement = insert.values(
+            key_hash=_bucket_key(prefix + identifier),
+            window_started_at=now,
+            attempts=1,
+        )
+        statement = statement.on_conflict_do_update(
+            index_elements=[table.c.key_hash],
+            set_={
+                "window_started_at": case(
+                    (table.c.window_started_at <= cutoff, now),
+                    else_=table.c.window_started_at,
+                ),
+                "attempts": case(
+                    (table.c.window_started_at <= cutoff, 1),
+                    else_=table.c.attempts + 1,
+                ),
+            },
+        ).returning(table.c.attempts)
+        counts.append(int(session.scalar(statement) or 0))
     # Bound storage growth from one-off addresses without retaining raw identifiers.
     if dialect == "postgresql":
         session.execute(
@@ -68,13 +74,13 @@ def consume_login_attempt(session: Session, email: str) -> int:
             )
         )
     session.commit()
-    return int(attempts or 0)
+    return counts[0], counts[1] if len(counts) > 1 else 0
 
 
 def clear_login_attempts(session: Session, email: str) -> None:
     session.execute(
         delete(LoginAttemptBucket).where(
-            LoginAttemptBucket.key_hash == _bucket_key(email)
+            LoginAttemptBucket.key_hash == _bucket_key("email:" + email.strip().lower())
         )
     )
     session.commit()
