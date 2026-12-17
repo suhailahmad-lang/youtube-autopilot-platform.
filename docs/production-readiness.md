@@ -21,6 +21,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [x] Timezone-aware editorial calendar previews and persistent owner-scoped calendar events with CRUD, soft cancellation, conflict protection, audit events, and a unified owner-scoped portfolio calendar API/dashboard view with atomic multi-channel batch creation. Explicit candidate approval can link an event to a timed publish job; queued jobs stay synchronized when rescheduled or cancelled. Calendar records never bypass approval.
 - [x] On-demand, owner-scoped YouTube topic research with source-linked recent video evidence, view-velocity ranking, and engagement signals.
 - [x] CI checks for API lint/tests, web production build, Compose configuration, and database bootstrap shell syntax.
+- [x] Login throttling uses HMACed email and client-IP buckets; forwarded IP headers are accepted only from explicitly trusted proxy IPs/CIDRs (`TRUSTED_PROXY_IPS`).
 
 ## Required before a real deployment
 
