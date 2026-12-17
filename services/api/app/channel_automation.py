@@ -89,7 +89,8 @@ def update_automation(
         schedule.enabled = payload.enabled
         schedule.interval_days = payload.interval_days
         schedule.next_run_at = now if payload.enabled else now + timedelta(days=payload.interval_days)
-        schedule.lease_expires_at = None
+        # Preserve an active worker lease. Clearing it here could let another
+        # worker claim the same schedule while the current worker is researching.
         schedule.last_error = None
     db.flush()
     db.add(AuditEvent(
