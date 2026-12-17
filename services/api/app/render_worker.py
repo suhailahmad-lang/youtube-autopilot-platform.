@@ -277,7 +277,7 @@ def process_one_job() -> bool:
             if current is None:
                 output.unlink(missing_ok=True)
                 return True
-            current.status = "awaiting_video_review"
+            current.status = "render_ready"
             current.output_media_object_key = object_key
             current.error_message = None
             db.add(AuditEvent(
