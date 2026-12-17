@@ -1,10 +1,11 @@
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
@@ -275,3 +276,22 @@ class PublishJobRecord(Base, TimestampMixin):
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     youtube_video_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+
+class ChannelAnalyticsSnapshot(Base, TimestampMixin):
+    __tablename__ = "channel_analytics_snapshots"
+    __table_args__ = (
+        UniqueConstraint("channel_id", "report_date", name="uq_channel_analytics_day"),
+        Index("ix_channel_analytics_owner_date", "owner_id", "report_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("channels.id", ondelete="CASCADE"), nullable=False
+    )
+    report_date: Mapped[date] = mapped_column(Date, nullable=False)
+    metrics_json: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), nullable=False, default=dict
+    )
