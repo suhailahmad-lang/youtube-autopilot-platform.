@@ -104,6 +104,45 @@ def _video_metadata(candidate: Any) -> dict[str, Any]:
     return {"snippet": snippet, "status": status}
 
 
+def _validate_upload_url(upload_url: str) -> None:
+    parsed = urlparse(upload_url)
+    if parsed.scheme != "https" or parsed.hostname != "www.googleapis.com":
+        raise YoutubeUploadError("YouTube returned an unexpected upload host")
+
+
+def _completed_result(response: Any) -> YoutubeUploadResult:
+    try:
+        payload = response.json()
+        video_id = payload["id"]
+        status = payload["status"]["uploadStatus"]
+    except (ValueError, KeyError, TypeError):
+        raise YoutubeUploadOutcomeUnknown(
+            "YouTube returned a completion response without a usable video ID; "
+            "automatic retry is paused"
+        ) from None
+    if not isinstance(video_id, str) or not video_id:
+        raise YoutubeUploadOutcomeUnknown(
+            "YouTube may have completed the upload but did not return a usable video ID; "
+            "automatic retry is paused"
+        )
+    return YoutubeUploadResult(video_id=video_id, status=str(status))
+
+
+def _acknowledged_offset(response: Any, *, current_offset: int, chunk_end: int) -> int:
+    accepted_range = response.headers.get("Range")
+    acknowledged = current_offset - 1
+    if accepted_range is not None:
+        if not accepted_range.startswith("bytes=0-"):
+            raise YoutubeUploadError("YouTube returned an invalid resumable-upload range")
+        try:
+            acknowledged = int(accepted_range.removeprefix("bytes=0-"))
+        except ValueError:
+            raise YoutubeUploadError("YouTube returned an invalid resumable-upload range") from None
+    if acknowledged < current_offset - 1 or acknowledged >= chunk_end:
+        raise YoutubeUploadError("YouTube acknowledged an unexpected media byte range")
+    return acknowledged + 1
+
+
 def upload_video_resumable(
     *,
     client: httpx.Client,
@@ -111,8 +150,16 @@ def upload_video_resumable(
     media_path: Path,
     candidate: Any,
     chunk_size: int = 8 * 1024 * 1024,
+    upload_url: str | None = None,
+    acknowledged_offset: int = 0,
+    on_session_created=None,
+    on_progress=None,
 ) -> YoutubeUploadResult:
-    """Upload a local media file using Google's resumable upload protocol."""
+    """Upload or resume a local media file using Google's resumable protocol.
+
+    Persisted offsets are advisory: on every restart, query Google's session first
+    and continue only from the server-acknowledged byte range.
+    """
     media_path = media_path.resolve(strict=True)
     if not media_path.is_file():
         raise YoutubeUploadError("Configured media object is not a regular file")
@@ -124,32 +171,76 @@ def upload_video_resumable(
     size = media_path.stat().st_size
     if size <= 0:
         raise YoutubeUploadError("Video file is empty")
+    if acknowledged_offset < 0 or acknowledged_offset > size:
+        raise YoutubeUploadError("Stored upload offset is outside the media file")
 
-    start = client.post(
-        UPLOAD_URL,
-        params={"uploadType": "resumable", "part": "snippet,status"},
-        headers={
-            "Authorization": f"Bearer {access_token}",
-            "Content-Type": "application/json; charset=UTF-8",
-            "X-Upload-Content-Type": content_type,
-            "X-Upload-Content-Length": str(size),
-        },
-        content=json.dumps(metadata, separators=(",", ":")),
-        timeout=30.0,
-    )
-    if start.is_error:
-        raise YoutubeUploadError(
-            f"YouTube upload session creation failed with HTTP {start.status_code}"
+    if upload_url is None:
+        start = client.post(
+            UPLOAD_URL,
+            params={"uploadType": "resumable", "part": "snippet,status"},
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json; charset=UTF-8",
+                "X-Upload-Content-Type": content_type,
+                "X-Upload-Content-Length": str(size),
+            },
+            content=json.dumps(metadata, separators=(",", ":")),
+            timeout=30.0,
         )
-    upload_url = start.headers.get("Location")
-    if not upload_url:
-        raise YoutubeUploadError("YouTube did not return a resumable upload URL")
-    parsed = urlparse(upload_url)
-    if parsed.scheme != "https" or parsed.hostname != "www.googleapis.com":
-        raise YoutubeUploadError("YouTube returned an unexpected upload host")
+        if start.is_error:
+            raise YoutubeUploadError(
+                f"YouTube upload session creation failed with HTTP {start.status_code}"
+            )
+        upload_url = start.headers.get("Location")
+        if not upload_url:
+            raise YoutubeUploadError("YouTube did not return a resumable upload URL")
+        _validate_upload_url(upload_url)
+        if on_session_created is not None:
+            on_session_created(upload_url, size)
+        offset = 0
+    else:
+        _validate_upload_url(upload_url)
+        # Ask YouTube for the authoritative offset. A local DB write can lag a
+        # successful chunk response if the worker is interrupted.
+        try:
+            status_response = client.put(
+                upload_url,
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Content-Length": "0",
+                    "Content-Range": f"bytes */{size}",
+                },
+                content=b"",
+                timeout=30.0,
+            )
+        except httpx.HTTPError as exc:
+            raise YoutubeUploadError(
+                "Could not query the existing YouTube upload session; retrying the status query is safe"
+            ) from exc
+        if status_response.status_code in {200, 201}:
+            return _completed_result(status_response)
+        if status_response.status_code == 308:
+            offset = _acknowledged_offset(
+                status_response, current_offset=0, chunk_end=size
+            )
+        elif status_response.status_code in {404, 410}:
+            raise YoutubeUploadOutcomeUnknown(
+                "The saved YouTube upload session has expired or disappeared; "
+                "verify the channel before starting a new upload"
+            )
+        elif status_response.is_error:
+            raise YoutubeUploadError(
+                f"YouTube upload-session status query failed with HTTP {status_response.status_code}"
+            )
+        else:
+            raise YoutubeUploadError(
+                f"YouTube returned unexpected upload-session status {status_response.status_code}"
+            )
+        if on_progress is not None:
+            on_progress(offset, size)
 
     with media_path.open("rb") as media:
-        offset = 0
+        media.seek(offset)
         consecutive_no_progress = 0
         while offset < size:
             chunk = media.read(chunk_size)
@@ -170,45 +261,15 @@ def upload_video_resumable(
                 )
             except httpx.HTTPError as exc:
                 raise YoutubeUploadOutcomeUnknown(
-                    "YouTube upload connection failed after a media request; automatic retry is paused " 
+                    "YouTube upload connection failed after a media request; automatic retry is paused "
                     "to prevent duplicate videos"
                 ) from exc
             if response.status_code in {200, 201}:
-                try:
-                    payload = response.json()
-                    video_id = payload["id"]
-                    status = payload["status"]["uploadStatus"]
-                except (ValueError, KeyError, TypeError):
-                    raise YoutubeUploadOutcomeUnknown(
-                        "YouTube returned a completion response without a usable video ID; " 
-                        "automatic retry is paused"
-                    ) from None
-                if not isinstance(video_id, str) or not video_id:
-                    raise YoutubeUploadOutcomeUnknown(
-                        "YouTube may have completed the upload but did not return a usable video ID; " 
-                        "automatic retry is paused"
-                    )
-                return YoutubeUploadResult(video_id=video_id, status=str(status))
+                return _completed_result(response)
             if response.status_code == 308:
-                accepted_range = response.headers.get("Range")
-                # Google may omit Range when it has not accepted any bytes yet.
-                acknowledged = offset - 1
-                if accepted_range is not None:
-                    if not accepted_range.startswith("bytes=0-"):
-                        raise YoutubeUploadError(
-                            "YouTube returned an invalid resumable-upload range"
-                        )
-                    try:
-                        acknowledged = int(accepted_range.removeprefix("bytes=0-"))
-                    except ValueError:
-                        raise YoutubeUploadError(
-                            "YouTube returned an invalid resumable-upload range"
-                        ) from None
-                if acknowledged < offset - 1 or acknowledged > end:
-                    raise YoutubeUploadError(
-                        "YouTube acknowledged an unexpected media byte range"
-                    )
-                next_offset = acknowledged + 1
+                next_offset = _acknowledged_offset(
+                    response, current_offset=offset, chunk_end=end + 1
+                )
                 if next_offset == offset:
                     consecutive_no_progress += 1
                     if consecutive_no_progress > 3:
@@ -219,10 +280,12 @@ def upload_video_resumable(
                     consecutive_no_progress = 0
                 offset = next_offset
                 media.seek(offset)
+                if on_progress is not None:
+                    on_progress(offset, size)
                 continue
             if response.status_code == 408 or response.status_code >= 500:
                 raise YoutubeUploadOutcomeUnknown(
-                    f"YouTube returned HTTP {response.status_code} after a media request; " 
+                    f"YouTube returned HTTP {response.status_code} after a media request; "
                     "automatic retry is paused to prevent duplicate videos"
                 )
             if response.is_error:
