@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     media_max_upload_bytes: int = Field(default=4_294_967_296, gt=0)
     worker_poll_seconds: int = Field(default=5, gt=0, le=300)
     publish_max_attempts: int = Field(default=5, gt=0, le=20)
+    ai_provider_base_url: str | None = None
+    ai_provider_api_key: SecretStr | None = None
+    ai_provider_model: str | None = None
 
     @field_validator(
         "google_oauth_client_id",
