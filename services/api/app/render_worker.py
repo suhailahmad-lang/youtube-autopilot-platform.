@@ -263,7 +263,7 @@ def process_one_job() -> bool:
         # Claim atomically; only one worker can move a queued job into rendering.
         # SECURITY DEFINER function claims across owners without granting BYPASSRLS.
         claimed = db.execute(
-            text("SELECT id, owner_id, channel_id, script_snapshot_json, render_attempt_count FROM claim_next_production_job()")
+            text("SELECT id, owner_id, channel_id, script_snapshot_json, render_attempt_count, render_lease_token FROM claim_next_production_job()")
         ).mappings().first()
         if claimed is None:
             db.rollback()
@@ -388,7 +388,7 @@ def process_one_job() -> bool:
                     db.commit()
             logger.exception("Rendering failed for production job %s", job_id)
         return True
-        finally:
+    finally:
         heartbeat_stop.set()
         heartbeat.join(timeout=2)
 
