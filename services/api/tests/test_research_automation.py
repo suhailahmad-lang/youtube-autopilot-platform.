@@ -72,3 +72,22 @@ def test_scheduled_research_fails_closed_on_provider_error(monkeypatch):
         assert str(exc) == "Scheduled YouTube topic research failed"
     else:
         raise AssertionError("provider timeout must be surfaced as a retryable worker error")
+
+
+def test_paused_automation_releases_its_worker_lease():
+    from types import SimpleNamespace
+    from app.automation_worker import _release_paused_schedule_lease
+
+    schedule = SimpleNamespace(enabled=False, lease_expires_at=datetime.now(timezone.utc))
+    assert _release_paused_schedule_lease(schedule) is True
+    assert schedule.lease_expires_at is None
+
+
+def test_enabled_automation_keeps_its_worker_lease():
+    from types import SimpleNamespace
+    from app.automation_worker import _release_paused_schedule_lease
+
+    lease = datetime.now(timezone.utc)
+    schedule = SimpleNamespace(enabled=True, lease_expires_at=lease)
+    assert _release_paused_schedule_lease(schedule) is False
+    assert schedule.lease_expires_at == lease
