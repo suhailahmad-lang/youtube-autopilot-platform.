@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.auth import CurrentUser
 from app.db.models import AuditEvent, Channel, ChannelProfile
 from app.db.session import get_db_session
+from app.workflows.content_planning import ChannelStrategy, build_content_briefs
 
 router = APIRouter(prefix="/channels", tags=["channel strategy"])
 
@@ -122,3 +123,57 @@ def save_channel_profile(
     db.commit()
     db.refresh(profile)
     return _response(profile)
+
+
+class ContentBriefResponse(BaseModel):
+    sequence: int
+    pillar: str
+    working_title: str
+    format: str
+    audience_promise: str
+    hook_direction: str
+    narrative_beats: list[str]
+    call_to_action: str
+    research_checks: list[str]
+
+
+@router.post("/{channel_id}/content-plan", response_model=list[ContentBriefResponse])
+def create_channel_content_plan(
+    channel_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+    count: int = 7,
+) -> list[ContentBriefResponse]:
+    """Build a strategy-based editorial slate without pretending it is live trend research."""
+    if not 1 <= count <= 21:
+        raise HTTPException(status_code=422, detail="count must be between 1 and 21")
+    _channel_or_404(db, channel_id, user.id)
+    profile = db.get(ChannelProfile, channel_id)
+    if profile is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Configure this channel's strategy before creating a content plan",
+        )
+    strategy = ChannelStrategy(
+        niche=profile.niche,
+        target_audience=profile.target_audience,
+        primary_language=profile.primary_language,
+        content_pillars=tuple(profile.content_pillars or []),
+        brand_voice=profile.brand_voice,
+        default_video_format=profile.default_video_format,
+    )
+    briefs = build_content_briefs(strategy, count=count)
+    return [
+        ContentBriefResponse(
+            sequence=brief.sequence,
+            pillar=brief.pillar,
+            working_title=brief.working_title,
+            format=brief.format,
+            audience_promise=brief.audience_promise,
+            hook_direction=brief.hook_direction,
+            narrative_beats=list(brief.narrative_beats),
+            call_to_action=brief.call_to_action,
+            research_checks=list(brief.research_checks),
+        )
+        for brief in briefs
+    ]
