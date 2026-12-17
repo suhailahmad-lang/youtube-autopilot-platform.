@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, text
 
 from app.config import get_settings
+from app.research_automation import fetch_scheduled_topic_evidence
 from app.db.models import AuditEvent, Channel, ChannelAutomationSchedule, ChannelProfile, ContentPlanRecord
 from app.db.session import SessionFactory, set_owner_context
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
@@ -60,7 +61,42 @@ def process_due_schedules() -> int:
                     brand_voice=profile.brand_voice,
                     default_video_format=profile.default_video_format,
                 )
-                briefs = [_brief_json(item) for item in build_content_briefs(strategy, count=min(profile.videos_per_week, 21))]
+                niche = profile.niche
+                plan_count = min(profile.videos_per_week, 21)
+                db.commit()  # Do not hold a database transaction during external research.
+                settings = get_settings()
+                research_evidence = []
+                research_status = "unavailable"
+                if settings.youtube_data_api_key is not None:
+                    research_evidence = fetch_scheduled_topic_evidence(
+                        niche, settings.youtube_data_api_key.get_secret_value(), limit=20
+                    )
+                    research_status = "complete" if research_evidence else "no_results"
+                set_owner_context(db, owner_id)
+                schedule = db.scalar(select(ChannelAutomationSchedule).where(
+                    ChannelAutomationSchedule.id == schedule_id,
+                    ChannelAutomationSchedule.owner_id == owner_id,
+                ).with_for_update())
+                if schedule is None or not schedule.enabled:
+                    db.rollback()
+                    continue
+                briefs = [_brief_json(item) for item in build_content_briefs(strategy, count=plan_count)]
+                if research_evidence:
+                    for index, brief in enumerate(briefs):
+                        evidence = research_evidence[index % len(research_evidence)]
+                        brief["research_status"] = research_status
+                        brief["trend_evidence"] = evidence
+                        brief["working_title"] = evidence["title"][:190]
+                        brief["research_checks"] = list(brief["research_checks"]) + [
+                            "Use the linked public video as demand evidence only; create original framing and verify all facts."
+                        ]
+                else:
+                    for brief in briefs:
+                        brief["research_status"] = research_status
+                        brief["research_note"] = (
+                            "Live topic evidence was unavailable. This plan uses the saved channel strategy "
+                            "and requires manual topic validation."
+                        )
                 record = ContentPlanRecord(owner_id=owner_id, channel_id=channel_id, items_json=briefs)
                 db.add(record)
                 db.flush()
