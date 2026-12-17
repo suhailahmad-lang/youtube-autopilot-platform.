@@ -5,7 +5,7 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 ## Product boundary
 
 - Supports multiple independently configured channels and both Shorts and long-form production workflows.
-- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics. Strategy-based planning, AI script drafts, on-demand source-linked YouTube topic research, analytics ingestion, and persisted owner-scoped editorial calendar events, a unified all-channel calendar view, and atomic bulk event creation, portfolio-wide editorial brief generation, concurrent dashboard-driven script draft creation for configured channels, and bounded render-worker retries with exponential backoff are implemented; automated recurring research, performance feedback automation, and full production-grade visual editing remain in progress.
+- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics. Strategy-based planning, AI script drafts, on-demand source-linked YouTube topic research, analytics ingestion, and persisted owner-scoped editorial calendar events, a unified all-channel calendar view, and atomic bulk event creation, portfolio-wide editorial brief generation, concurrent dashboard-driven script draft creation for configured channels, and bounded render-worker retries with exponential backoff are implemented; owner-controlled recurring content-plan generation is implemented as a durable worker; automated live topic research, performance feedback automation, and full production-grade visual editing remain in progress.
 - **Public publishing is approval-gated.** A video cannot be uploaded or scheduled for public release until an authorized owner approves that exact release candidate.
 - Provider credentials and secrets are supplied at deployment time. Never commit them to this repository.
 - External AI, media, storage, and YouTube integrations are adapters; provider quotas, costs, and availability remain real operational constraints.
@@ -143,7 +143,7 @@ A Docker Compose deployment skeleton is included for PostgreSQL, API, worker, an
    docker compose --env-file .env.production build
    docker compose --env-file .env.production up -d db
    docker compose --env-file .env.production run --rm migrate
-   docker compose --env-file .env.production up -d api worker render-worker web
+   docker compose --env-file .env.production up -d api worker render-worker automation-worker web
    ```
 
 4. Put the API behind HTTPS and configure the exact public API origin in `NEXT_PUBLIC_API_URL` and `CORS_ORIGINS`. Configure the Google OAuth redirect URI as `https://YOUR_API_HOST/integrations/youtube/callback`. Do not expose PostgreSQL publicly.
@@ -198,9 +198,9 @@ Production deployment is an operator-run procedure; CI does not provision cloud 
 1. Provision a Linux host with Docker Engine and the Docker Compose plugin, persistent disk, DNS, and a TLS reverse proxy. Route the public app hostname to the web container on loopback port 8080 and the API hostname to the API container on loopback port 8000. Terminate TLS at the reverse proxy; do not expose the database or worker containers publicly.
 2. Copy `.env.production.example` to `.env.production`. Replace every example value with unique production credentials. Use distinct database passwords for the admin, API, and worker roles; generate APP_SECRET_KEY with at least 32 random bytes; generate YOUTUBE_TOKEN_ENCRYPTION_KEY from 32 random bytes encoded as URL-safe base64. Set the real HTTPS app/API origins, Google OAuth client ID/secret/redirect URI, YouTube Data API key, and AI/TTS/visual provider credentials.
 3. Confirm the Google OAuth redirect URI exactly matches the URI registered in Google Cloud. Keep all secrets in the host's restricted environment file or a secret manager; never commit it.
-4. Run `sh scripts/deploy-production.sh .env.production`. The script first validates required secrets, password separation/strength, AES key format, and HTTPS endpoints without printing secret values. It validates Compose, starts PostgreSQL, applies pending migrations, builds and starts the API/web/publishing/render services, and checks container readiness.
-5. Run `sh scripts/smoke-test-production.sh .env.production` to re-check all five services, PostgreSQL connectivity, API liveness/readiness, and the web listener after deployment.
-6. Check `docker compose --env-file .env.production ps` and `docker compose --env-file .env.production logs --tail=200 api worker render-worker web`. The migration runner records applied migration filenames and is safe to re-run.
+4. Run `sh scripts/deploy-production.sh .env.production`. The script first validates required secrets, password separation/strength, AES key format, and HTTPS endpoints without printing secret values. It validates Compose, starts PostgreSQL, applies pending migrations, builds and starts the API/web/publishing/render/automation services, and checks container readiness.
+5. Run `sh scripts/smoke-test-production.sh .env.production` to re-check all six services, PostgreSQL connectivity, API liveness/readiness, and the web listener after deployment.
+6. Check `docker compose --env-file .env.production ps` and `docker compose --env-file .env.production logs --tail=200 api worker render-worker automation-worker web`. The migration runner records applied migration filenames and is safe to re-run.
 7. Verify `https://api.example.com/health/live`, `https://api.example.com/health/ready`, and the public web app through the TLS proxy. Replace example hostnames with the configured real domains.
 8. Connect a dedicated test YouTube channel, generate a test video, inspect the final rendered file, approve it, and confirm the first upload is private in YouTube Studio. Exercise worker restart recovery and reconciliation before onboarding other channels.
 9. Run `sh scripts/backup-production.sh .env.production ./backups` for PostgreSQL and private-media snapshots. Copy backups off-host, encrypt them at rest, define retention, and test a restore before regular operation.
