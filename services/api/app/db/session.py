@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
@@ -29,3 +30,13 @@ def set_owner_context(session: Session, owner_id: UUID) -> None:
 def get_db_session():
     with SessionFactory() as session:
         yield session
+
+
+def database_is_ready() -> bool:
+    """Check the database dependency without leaking connection details."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        return True
+    except SQLAlchemyError:
+        return False
