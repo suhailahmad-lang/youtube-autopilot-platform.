@@ -149,7 +149,7 @@ def process_one_job() -> bool:
     output = Path(settings.media_storage_root) / object_key
     try:
         render_storyboard(snapshot, output, str(snapshot.get("video_format") or snapshot.get("format") or "short"))
-        with SessionFactory() as db:
+        with _session_factory() as db:
             _set_owner_context(db, owner_id)
             current = db.scalar(
                 select(ProductionJobRecord).where(
@@ -176,7 +176,7 @@ def process_one_job() -> bool:
     except Exception as exc:
         output.unlink(missing_ok=True)
         with SessionFactory() as db:
-            set_owner_context(db, owner_id)
+            _set_owner_context(db, owner_id)
             current = db.scalar(
                 select(ProductionJobRecord).where(
                     ProductionJobRecord.id == job_id,
