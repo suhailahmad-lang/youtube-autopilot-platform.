@@ -237,6 +237,76 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
                 },
             )
             assert invalid_media_key.status_code == 422
+
+            with factory() as session:
+                uncertain_job = session.get(PublishJobRecord, publish_job_id)
+                uncertain_job.state = PublishJobState.RECONCILIATION_REQUIRED
+                uncertain_job.attempt_count = 3
+                uncertain_job.last_error = "Upload response was lost"
+                session.commit()
+
+            requeued = client.post(
+                f"/publish-jobs/{publish_job_id}/reconcile",
+                json={
+                    "decision": "confirmed_not_uploaded",
+                    "note": "Checked the channel in YouTube Studio; video is absent.",
+                },
+            )
+            assert requeued.status_code == 200
+            assert requeued.json()["state"] == PublishJobState.QUEUED.value
+            assert requeued.json()["attempt_count"] == 0
+            assert requeued.json()["youtube_video_id"] is None
+
+            with factory() as session:
+                uncertain_job = session.get(PublishJobRecord, publish_job_id)
+                uncertain_job.state = PublishJobState.RECONCILIATION_REQUIRED
+                uncertain_job.attempt_count = 2
+                session.commit()
+
+            confirmed = client.post(
+                f"/publish-jobs/{publish_job_id}/reconcile",
+                json={
+                    "decision": "confirmed_uploaded",
+                    "youtube_video_id": "AbCdEfGh123",
+                    "note": "Verified the video exists in the correct channel.",
+                },
+            )
+            assert confirmed.status_code == 200
+            assert confirmed.json()["state"] == PublishJobState.SUCCEEDED.value
+            assert confirmed.json()["youtube_video_id"] == "AbCdEfGh123"
+
+            with factory() as session:
+                reconciled_job = session.get(PublishJobRecord, publish_job_id)
+                reconciled_candidate = session.get(VideoCandidateRecord, revised_candidate["id"])
+                assert reconciled_job.state is PublishJobState.SUCCEEDED
+                assert reconciled_candidate.state is CandidateState.PUBLISHED
+                actions = session.scalars(
+                    select(AuditEvent.action).where(
+                        AuditEvent.resource_id == str(publish_job_id)
+                    )
+                ).all()
+                assert "publish_job.reconciled_not_uploaded" in actions
+                assert "publish_job.reconciled_uploaded" in actions
+
+            duplicate_reconciliation = client.post(
+                f"/publish-jobs/{publish_job_id}/reconcile",
+                json={
+                    "decision": "confirmed_uploaded",
+                    "youtube_video_id": "AbCdEfGh123",
+                    "note": "Attempt to reconcile twice.",
+                },
+            )
+            assert duplicate_reconciliation.status_code == 409
+
+            invalid_uploaded = client.post(
+                f"/publish-jobs/{publish_job_id}/reconcile",
+                json={
+                    "decision": "confirmed_uploaded",
+                    "note": "Missing YouTube ID.",
+                },
+            )
+            assert invalid_uploaded.status_code == 422
+
     finally:
         main.app.dependency_overrides.clear()
         engine.dispose()
