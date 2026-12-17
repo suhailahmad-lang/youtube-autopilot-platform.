@@ -188,11 +188,11 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
                 assert str(publish_job.candidate_id) == revised_candidate["id"]
                 assert publish_job.candidate_version == revised_candidate["version"]
                 assert publish_job.content_sha256 == revised_candidate["content_sha256"]
-            assert publish_job.scheduled_at.replace(tzinfo=timezone.utc) == rescheduled_at
-            linked_event = session.get(CalendarEventRecord, calendar_event_id)
-            assert linked_event is not None
-            assert linked_event.status == "cancelled"
-            assert str(linked_event.publish_job_id) == str(publish_job.id)
+                assert publish_job.scheduled_at.replace(tzinfo=timezone.utc) == rescheduled_at
+                linked_event = session.get(CalendarEventRecord, calendar_event_id)
+                assert linked_event is not None
+                assert linked_event.status == "cancelled"
+                assert str(linked_event.publish_job_id) == str(publish_job.id)
                 assert approval is not None
                 assert approval.candidate_version == revised_candidate["version"]
                 assert approval.content_sha256 == revised_candidate["content_sha256"]
