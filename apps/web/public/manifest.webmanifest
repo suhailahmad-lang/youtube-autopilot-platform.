@@ -1,0 +1,13 @@
+{
+  "id": "/",
+  "name": "YouTube Autopilot",
+  "short_name": "Autopilot",
+  "description": "Manage channels, review videos and approve publishing.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090d18",
+  "theme_color": "#090d18",
+  "orientation": "any",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
