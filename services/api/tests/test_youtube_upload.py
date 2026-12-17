@@ -347,3 +347,29 @@ def test_new_upload_session_is_persisted_before_first_media_chunk(tmp_path: Path
         ("persist", "https://www.googleapis.com/upload/session/new", len(media.read_bytes()))
     ]
     assert [call[0] for call in client.calls] == ["post", "put"]
+
+
+
+def test_refresh_token_rotation_callback_is_invoked():
+    from app.youtube_upload import refresh_access_token
+
+    class RotationResponse:
+        status_code = 200
+        is_error = False
+        def json(self):
+            return {"access_token": "fresh-access", "refresh_token": "rotated-refresh"}
+
+    class RotationClient:
+        def post(self, url, **kwargs):
+            return RotationResponse()
+
+    rotated = []
+    result = refresh_access_token(
+        client=RotationClient(),
+        client_id="client",
+        client_secret="secret",
+        refresh_token="old-refresh",
+        on_refresh_token=rotated.append,
+    )
+    assert result == "fresh-access"
+    assert rotated == ["rotated-refresh"]
