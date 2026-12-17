@@ -1,3 +1,5 @@
+ALTER TABLE publish_jobs NO FORCE ROW LEVEL SECURITY;
+
 ALTER TABLE publish_jobs
   ADD COLUMN locked_by VARCHAR(128),
   ADD COLUMN lease_expires_at TIMESTAMPTZ;
