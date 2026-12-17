@@ -318,6 +318,8 @@ def cancel_calendar_event(
     ))
     if event is None:
         raise HTTPException(status_code=404, detail="Calendar event not found")
+    if event.status == "cancelled":
+        return event
     linked_job = None
     if event.publish_job_id is not None:
         linked_job = db.scalar(select(PublishJobRecord).where(
