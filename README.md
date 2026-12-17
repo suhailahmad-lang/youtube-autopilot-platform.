@@ -62,7 +62,7 @@ The API now includes:
 
 Apply `services/api/migrations/0002_authentication.sql` after the initial schema migration. Set a unique random `APP_SECRET_KEY` of at least 32 bytes and keep it in the deployment secret manager, never in Git.
 
-This is the authentication foundation, not a complete public account-security program yet. Before internet-facing launch, add email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and a dedicated restricted database role. The API must be deployed behind TLS and an abuse-protection layer.
+This is the authentication foundation, not a complete public account-security program yet. Before internet-facing launch, add email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and managed secret/key custody. Separate non-superuser `youtube_api` and `youtube_worker` roles are provisioned by the deployment bootstrap and receive different table privileges. The API must be deployed behind TLS and an abuse-protection layer.
 
 ## YouTube OAuth connection
 
@@ -72,7 +72,7 @@ The API includes an owner-authenticated connection flow:
 - Requested Google scopes are YouTube read-only and upload. Upload execution remains a separate approval-gated workflow; the OAuth callback does not upload or publish content.
 - Refresh tokens are encrypted with AES-256-GCM before persistence. The nonce is stored with the ciphertext, and the channel ID plus key version are authenticated as associated data.
 
-Apply `services/api/migrations/0003_youtube_oauth.sql` after migrations 0001 and 0002, then apply `services/api/migrations/0004_publish_jobs.sql` for the publishing outbox and `services/api/migrations/0005_publish_job_leases.sql` for worker leases. Configure `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and `GOOGLE_OAUTH_REDIRECT_URI` in the deployment secret manager. The redirect URI must exactly match the URI registered in Google Cloud. Configure `YOUTUBE_TOKEN_ENCRYPTION_KEY` as URL-safe base64 encoding of a unique random 32-byte key and set `YOUTUBE_TOKEN_KEY_VERSION`. Never use the example or a shared development key in production.
+Apply `services/api/migrations/0003_youtube_oauth.sql` after migrations 0001 and 0002, then apply `services/api/migrations/0004_publish_jobs.sql` for the publishing outbox, `services/api/migrations/0005_publish_job_leases.sql` for worker leases, `services/api/migrations/0006_worker_media_privileges.sql` for separate runtime roles, and `services/api/migrations/0007_channel_profiles.sql` for channel strategy profiles. Configure `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and `GOOGLE_OAUTH_REDIRECT_URI` in the deployment secret manager. The redirect URI must exactly match the URI registered in Google Cloud. Configure `YOUTUBE_TOKEN_ENCRYPTION_KEY` as URL-safe base64 encoding of a unique random 32-byte key and set `YOUTUBE_TOKEN_KEY_VERSION`. Never use the example or a shared development key in production.
 
 The current encryption-key configuration is a deployment secret, not a managed KMS integration. Before production launch, move key custody and rotation to a managed KMS or secrets-backed envelope-encryption service, restrict callback rate/abuse, add OAuth disconnect and token revocation, and test the production PostgreSQL RLS policies using the actual least-privilege application role.
 
@@ -87,7 +87,7 @@ The API also provides an owner-scoped review lifecycle:
 
 The API calculates a SHA-256 digest from the exact candidate metadata, title, description, format, and media object key. Approval records bind the owner decision to that exact candidate ID, version, and digest. Revisions receive a new ID and version, so an approval for an older snapshot cannot authorize a changed video. Candidate creation, submission, review, and revision are recorded in the append-only audit log.
 
-This implements the review/approval data path only. The publishing worker and YouTube upload adapter are separate future milestones; no endpoint in this stage uploads or publishes a video.
+The review screen includes private video playback through a short-lived signed URL. After explicit approval, the durable outbox creates a publish job for the worker. The worker and upload adapter are implemented in the repository, but they are not running in a deployed environment and have not been verified against a live Google account.
 
 ## Publishing outbox
 
