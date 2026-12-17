@@ -34,8 +34,9 @@ SCRIPT = {
 }
 
 
-def test_generated_script_is_persisted_and_review_is_owner_scoped(monkeypatch) -> None:
+def test_generated_script_is_persisted_and_review_is_owner_scoped(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("APP_SECRET_KEY", "test-only-secret-not-used-for-production")
+    monkeypatch.setenv("MEDIA_STORAGE_ROOT", str(tmp_path))
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://test:test@127.0.0.1:5432/test_database")
     monkeypatch.setenv("AI_PROVIDER_BASE_URL", "https://ai.example/v1")
     monkeypatch.setenv("AI_PROVIDER_API_KEY", "test-key")
@@ -115,12 +116,20 @@ def test_generated_script_is_persisted_and_review_is_owner_scoped(monkeypatch) -
                 job.status = "render_ready"
                 job.output_media_object_key = "renders/channel/final.mp4"
                 session.commit()
+            render_path = tmp_path / "renders" / "channel" / "final.mp4"
+            render_path.parent.mkdir(parents=True)
+            render_path.write_bytes(b"test-video-content")
 
             submitted = client.post(
                 f"/channels/{channel_id}/production-jobs/{production_id}/submit-video-review"
             )
             assert submitted.status_code == 200
             assert submitted.json()["status"] == "awaiting_video_review"
+            assert submitted.json()["media_available"] is True
+            assert "output_media_object_key" not in submitted.json()
+            preview = client.get(f"/channels/{channel_id}/production-jobs/{production_id}/media-url")
+            assert preview.status_code == 200
+            assert "signature=" in preview.json()["url"]
 
             video_approved = client.post(
                 f"/channels/{channel_id}/production-jobs/{production_id}/video-review",
