@@ -22,7 +22,7 @@ if (-not (Test-Path $EnvFile)) {
     $Content = $Content.Replace("CHANGE-ME-api-db-password", (New-SecretHex))
     $Content = $Content.Replace("CHANGE-ME-worker-db-password", (New-SecretHex))
     $Content = $Content.Replace("CHANGE-ME-at-least-32-random-bytes", (New-SecretHex))
-    Set-Content -Path $EnvFile -Value $Content -NoNewline
+    [System.IO.File]::WriteAllText($EnvFile, $Content, [System.Text.Encoding]::ASCII)
     Write-Host "Created .env.personal with unique local secrets. Keep this file private."
 }
 
