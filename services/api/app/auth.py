@@ -3,7 +3,7 @@ from uuid import UUID
 import secrets
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.db.models import User
 from app.db.session import get_db_session, set_owner_context
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
-from app.login_throttle import MAX_LOGIN_ATTEMPTS, clear_login_attempts, consume_login_attempt
+from app.login_throttle import MAX_LOGIN_ATTEMPTS, MAX_LOGIN_ATTEMPTS_PER_IP, clear_login_attempts, consume_login_attempt
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 _bearer = HTTPBearer(auto_error=False)
@@ -78,9 +78,10 @@ def register(payload: Credentials, db: Annotated[Session, Depends(get_db_session
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: Credentials, db: Annotated[Session, Depends(get_db_session)]):
-    attempts = consume_login_attempt(db, payload.email)
-    if attempts > MAX_LOGIN_ATTEMPTS:
+def login(payload: Credentials, request: Request, db: Annotated[Session, Depends(get_db_session)]):
+    client_ip = request.client.host if request.client else None
+    email_attempts, ip_attempts = consume_login_attempt(db, payload.email, client_ip)
+    if email_attempts > MAX_LOGIN_ATTEMPTS or ip_attempts > MAX_LOGIN_ATTEMPTS_PER_IP:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many login attempts. Please try again in 15 minutes.",
