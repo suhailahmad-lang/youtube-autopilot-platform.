@@ -487,7 +487,7 @@ def submit_production_video_for_review(
     return ProductionJobListItem(
         id=job.id, script_draft_id=job.script_draft_id, channel_id=job.channel_id,
         status=job.status, script_snapshot=job.script_snapshot_json,
-        output_media_object_key=job.output_media_object_key,
+        media_available=bool(job.output_media_object_key),
         error_message=job.error_message, created_at=job.created_at.isoformat(),
     )
 
@@ -539,6 +539,6 @@ def review_production_video(
     return ProductionJobListItem(
         id=job.id, script_draft_id=job.script_draft_id, channel_id=job.channel_id,
         status=job.status, script_snapshot=job.script_snapshot_json,
-        output_media_object_key=job.output_media_object_key,
+        media_available=bool(job.output_media_object_key),
         error_message=job.error_message, created_at=job.created_at.isoformat(),
     )
