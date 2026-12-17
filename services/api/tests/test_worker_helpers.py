@@ -1,0 +1,40 @@
+from pathlib import Path
+
+import pytest
+
+from app.worker import resolve_media_path, retry_delay_seconds
+
+
+def test_resolve_media_path_stays_inside_storage_root(tmp_path: Path) -> None:
+    media = tmp_path / "channel-a" / "video.mp4"
+    media.parent.mkdir()
+    media.write_bytes(b"video")
+    assert resolve_media_path(tmp_path, "channel-a/video.mp4") == media.resolve()
+
+
+def test_resolve_media_path_rejects_parent_traversal(tmp_path: Path) -> None:
+    outside = tmp_path.parent / "outside.mp4"
+    outside.write_bytes(b"video")
+    with pytest.raises(ValueError, match="unsafe"):
+        resolve_media_path(tmp_path, "../outside.mp4")
+
+
+def test_resolve_media_path_rejects_symlink_escape(tmp_path: Path) -> None:
+    outside = tmp_path.parent / "outside-link.mp4"
+    outside.write_bytes(b"video")
+    link = tmp_path / "escape.mp4"
+    link.symlink_to(outside)
+    with pytest.raises(ValueError, match="outside"):
+        resolve_media_path(tmp_path, "escape.mp4")
+
+
+def test_retry_delay_is_exponential_and_bounded() -> None:
+    assert retry_delay_seconds(1) == 30
+    assert retry_delay_seconds(2) == 60
+    assert retry_delay_seconds(4) == 240
+    assert retry_delay_seconds(99) == 3600
+
+
+def test_retry_delay_rejects_zero_attempts() -> None:
+    with pytest.raises(ValueError):
+        retry_delay_seconds(0)
