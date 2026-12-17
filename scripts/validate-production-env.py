@@ -43,6 +43,8 @@ def main() -> int:
 
     errors: list[str] = []
     required = (
+        "APP_DOMAIN",
+        "API_DOMAIN",
         "POSTGRES_PASSWORD",
         "APP_DB_PASSWORD",
         "WORKER_DB_PASSWORD",
@@ -97,6 +99,11 @@ def main() -> int:
         except (ValueError, base64.binascii.Error):
             errors.append("YOUTUBE_TOKEN_ENCRYPTION_KEY must be URL-safe base64")
 
+    hostname_pattern = re.compile(r"^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,63}$")
+    for key in ("APP_DOMAIN", "API_DOMAIN"):
+        host = env.get(key, "").strip().lower()
+        if host and (not hostname_pattern.fullmatch(host) or any(marker in host for marker in placeholders)):
+            errors.append(f"{key} must be a real DNS hostname without scheme or path")
     for key in ("NEXT_PUBLIC_API_URL", "GOOGLE_OAUTH_REDIRECT_URI", "WEB_APP_URL"):
         value = env.get(key, "")
         if value:
@@ -124,9 +131,17 @@ def main() -> int:
     if bool(env.get("SMTP_USERNAME", "").strip()) != bool(env.get("SMTP_PASSWORD", "").strip()):
         errors.append("SMTP_USERNAME and SMTP_PASSWORD must be configured together")
 
+    if env.get("APP_DOMAIN") and env.get("WEB_APP_URL", "").rstrip("/") != "https://" + env["APP_DOMAIN"].strip():
+        errors.append("WEB_APP_URL must use APP_DOMAIN")
+    if env.get("API_DOMAIN") and not env.get("NEXT_PUBLIC_API_URL", "").startswith("https://" + env["API_DOMAIN"].strip()):
+        errors.append("NEXT_PUBLIC_API_URL must use API_DOMAIN")
+    if env.get("API_DOMAIN") and not env.get("GOOGLE_OAUTH_REDIRECT_URI", "").startswith("https://" + env["API_DOMAIN"].strip() + "/"):
+        errors.append("GOOGLE_OAUTH_REDIRECT_URI must use API_DOMAIN")
     origins = [item.strip() for item in env.get("CORS_ORIGINS", "").split(",") if item.strip()]
     if not origins or any(urlparse(item).scheme != "https" or not urlparse(item).netloc for item in origins):
         errors.append("CORS_ORIGINS must contain comma-separated HTTPS origins")
+    if env.get("APP_DOMAIN") and "https://" + env["APP_DOMAIN"].strip() not in origins:
+        errors.append("CORS_ORIGINS must include APP_DOMAIN HTTPS origin")
 
 
     storage_backend = env.get("MEDIA_STORAGE_BACKEND", "filesystem").strip().lower()
