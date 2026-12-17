@@ -70,11 +70,18 @@ def refresh_access_token(
             f"Google token refresh failed with HTTP {response.status_code}"
         )
     try:
-        token = response.json()["access_token"]
+        token_data = response.json()
+        token = token_data["access_token"]
     except (ValueError, KeyError, TypeError):
         raise YoutubeUploadError("Google token refresh returned an invalid response") from None
     if not isinstance(token, str) or not token:
         raise YoutubeUploadError("Google token refresh returned an empty access token")
+    rotated = token_data.get("refresh_token")
+    if rotated is not None:
+        if not isinstance(rotated, str) or not rotated:
+            raise YoutubeUploadError("Google returned an invalid rotated refresh token")
+        if on_refresh_token is not None:
+            on_refresh_token(rotated)
     return token
 
 
