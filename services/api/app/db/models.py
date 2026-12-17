@@ -85,7 +85,7 @@ class VideoCandidateRecord(Base, TimestampMixin):
     title: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     media_object_key: Mapped[str] = mapped_column(Text, nullable=False)
-    metadata_json: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    metadata_json: Mapped[dict] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=False, default=dict)
     content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
 
     channel: Mapped[Channel] = relationship(back_populates="candidates")
