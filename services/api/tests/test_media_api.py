@@ -1,5 +1,6 @@
 import pytest
 
+from app.media_api import MediaUploadResponse
 from app.media_validation import validate_video_header
 
 
@@ -23,3 +24,14 @@ def test_accepts_webm_header() -> None:
 def test_rejects_invalid_video_header(content_type: str, header: bytes) -> None:
     with pytest.raises(ValueError):
         validate_video_header(content_type, header)
+
+
+
+def test_media_upload_response_includes_sha256_checksum() -> None:
+    response = MediaUploadResponse(
+        media_object_key="channel/video.mp4",
+        content_type="video/mp4",
+        size_bytes=128,
+        media_sha256="a" * 64,
+    )
+    assert response.model_dump()["media_sha256"] == "a" * 64
