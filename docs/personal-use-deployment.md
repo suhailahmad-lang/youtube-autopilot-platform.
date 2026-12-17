@@ -18,12 +18,21 @@ A domain, public VPS, and S3-compatible storage are not prerequisites for a loca
 
 1. Install Docker Desktop (or Docker Engine plus the Compose plugin).
 2. Copy `.env.personal.example` to `.env.personal`.
-3. Replace the three database passwords and `APP_SECRET_KEY` with unique random values. For example, use `openssl rand -hex 32` to generate each value separately. Keep `.env.personal` private.
+3. Replace the three database passwords and `APP_SECRET_KEY` with unique random values. The Windows helper below generates them automatically; otherwise use `openssl rand -hex 32` separately for each value. Keep `.env.personal` private.
 4. Configure provider credentials only when the corresponding feature is needed. Filesystem media storage is the default.
-5. Start the local stack from the repository root:
+5. Start the local stack from the repository root. The helper validates Compose, starts PostgreSQL, applies migrations, then starts the app:
+
+   ```powershell
+   .\scripts\start-personal.ps1
+   ```
+
+   Or run the steps manually:
 
    ```bash
-   docker compose --env-file .env.personal -f docker-compose.yml -f docker-compose.personal.yml up -d --build db api worker render-worker automation-worker web
+   docker compose --env-file .env.personal -f docker-compose.yml -f docker-compose.personal.yml config --quiet
+   docker compose --env-file .env.personal -f docker-compose.yml -f docker-compose.personal.yml up -d db
+   docker compose --env-file .env.personal -f docker-compose.yml -f docker-compose.personal.yml --profile ops run --rm migrate
+   docker compose --env-file .env.personal -f docker-compose.yml -f docker-compose.personal.yml up -d --build api worker render-worker automation-worker web
    ```
 
 6. Open the dashboard at `http://localhost:8080`. The API is available at `http://localhost:8000`; PostgreSQL is not published to the host. Stop the stack with the same Compose files and `down`.
