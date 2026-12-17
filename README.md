@@ -16,7 +16,7 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 - Persistence: PostgreSQL; migrations are managed separately from application startup.
 - Background execution: durable workflow orchestration (Temporal integration planned) with idempotent activities.
 - Media: FFmpeg workers and S3-compatible object storage.
-- Web application: Next.js/TypeScript (separate application package to be added).
+- Web application: responsive Next.js/TypeScript dashboard, statically exported for container hosting and Android packaging.
 - Integrations: YouTube Data API and Analytics API behind replaceable adapters.
 
 ## Repository status
@@ -93,6 +93,33 @@ This implements the review/approval data path only. The publishing worker and Yo
 
 An approved candidate now creates a durable, idempotent publish-job record in the same database transaction as the approval and audit event. The job stores the exact candidate ID, version, content digest, channel, owner, and a deterministic idempotency key. Job status can be read through `GET /publish-jobs` and `GET /publish-jobs/{job_id}`. PostgreSQL row-level security scopes job records to the owner.
 
-The outbox is the handoff point for the future background publisher. A worker must re-check the approval snapshot and channel authorization before any YouTube upload, claim jobs atomically, and make upload retries idempotent. **The worker and actual upload adapter are not deployed yet**, so queued records do not mean a video has been uploaded.
+The repository now includes `python -m app.worker` and a resumable YouTube Data API upload adapter. The worker claims durable jobs, re-checks the exact approval snapshot before upload, decrypts channel credentials, refreshes the Google access token, renews its lease during long uploads, and records success or retry/reauthorization failure. It only marks a candidate published after YouTube confirms completion. The worker is code-complete enough for CI validation but is **not running in a deployed environment**, and no live Google upload has been verified. Upload retries currently use bounded exponential backoff; an ambiguous network failure after YouTube accepts an upload may require reconciliation to prevent duplicate uploads.
 
-Migration 0005 adds an atomic `public.claim_next_publish_job(worker_id, lease_seconds)` PostgreSQL function using `FOR UPDATE SKIP LOCKED`, bounded leases, and stale-lease recovery. After provisioning a dedicated `youtube_worker` database role, grant it execute permission on that function. Keep the API role separate, least-privileged, and not the owner of `publish_jobs`; only the function owner should own that queue table. The worker must set the claimed job's owner context before loading tenant data and must re-validate the exact approval before upload.
+Migration 0005 adds an atomic `public.claim_next_publish_job(worker_id, lease_seconds)` PostgreSQL function using `FOR UPDATE SKIP LOCKED`, bounded leases, and stale-lease recovery. Provision the dedicated non-owner runtime role `youtube_app` before applying migration 0006. That migration grants the API/worker role only required table privileges and execute permission on the claim function. Keep the role non-superuser and do not make it owner of the queue tables; only the migration/database owner should own the claim function. The worker sets the claimed job's owner context before loading tenant data and re-validates the exact approval before upload.
+
+## Media ingestion and publishing worker
+
+The API streams authenticated MP4, MOV, or WebM uploads to the shared private media volume at `POST /channels/{channel_id}/media`. It enforces the `MEDIA_MAX_UPLOAD_BYTES` limit (default 4 GiB), checks container headers, uses generated object names, and rejects path traversal and symlink escapes. The web dashboard can upload a video, create a candidate, and submit it for your review in one flow.
+
+The publishing worker entrypoint is `python -m app.worker`. It uses PostgreSQL leases, checks the exact approved candidate version and digest before upload, decrypts the stored refresh token, refreshes the access token, performs a resumable YouTube upload, and writes the confirmed YouTube video ID to the job and audit log. Failed jobs use bounded retry backoff; revoked Google authorization is marked for reconnection. The worker has not been deployed or tested against a live YouTube account in this repository yet. Because a network interruption can happen after a provider has accepted media, retry reconciliation is still required before claiming exactly-once upload behavior.
+
+## Container deployment
+
+A Docker Compose deployment skeleton is included for PostgreSQL, API, worker, and static web hosting. It is not a hosted deployment; you still need a server, TLS reverse proxy/domain, backups, monitoring, and production Google OAuth configuration.
+
+1. Copy `.env.production.example` to `.env.production`. Set unique strong values for all database passwords and `APP_SECRET_KEY`; use URL-safe database passwords for the compose DSN. Set the real Google OAuth client values, encryption key, HTTPS callback URL, `CORS_ORIGINS`, and `NEXT_PUBLIC_API_URL`. Keep this file out of Git.
+2. Keep `APP_DB_USER=youtube_app` to match migration 0006. On a new empty PostgreSQL volume, the init script provisions this non-superuser runtime role.
+3. Build and start PostgreSQL, then apply migrations as the administrative database user:
+
+   ```bash
+   docker compose --env-file .env.production build
+   docker compose --env-file .env.production up -d db
+   docker compose --env-file .env.production run --rm migrate
+   docker compose --env-file .env.production up -d api worker web
+   ```
+
+4. Put the API behind HTTPS and configure the exact public API origin in `NEXT_PUBLIC_API_URL` and `CORS_ORIGINS`. Configure the Google OAuth redirect URI as `https://YOUR_API_HOST/integrations/youtube/callback`. Do not expose PostgreSQL publicly.
+5. The static web container listens on port 8080, API on 8000. Restrict direct API access to the TLS reverse proxy and configure its request-body limit to at least the configured media upload cap.
+6. For an Android debug APK, set the repository Actions variable `NEXT_PUBLIC_API_URL` to the public HTTPS API origin and run the Android APK workflow. A signed release APK requires a protected signing key and a separate release-signing step.
+
+The Compose database init script runs only when PostgreSQL initializes a fresh data volume. For an existing database, provision `youtube_app` and its password out-of-band before running migration 0006. Never delete a production volume to rerun initialization.
