@@ -535,6 +535,7 @@ def reconcile_publish_job(
             detail="Only jobs requiring reconciliation can be resolved",
         )
 
+    previous_attempt_count = job.attempt_count
     if payload.decision == "confirmed_uploaded":
         if not payload.youtube_video_id:
             raise HTTPException(
@@ -590,7 +591,7 @@ def reconcile_publish_job(
                 "decision": payload.decision,
                 "note": payload.note,
                 "youtube_video_id": payload.youtube_video_id,
-                "previous_attempt_count": job.attempt_count,
+                "previous_attempt_count": previous_attempt_count,
                 "explicit_operator_confirmation": True,
             },
         )
