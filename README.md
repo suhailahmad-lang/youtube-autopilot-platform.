@@ -17,7 +17,7 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 - Background execution: PostgreSQL publishing outbox plus a separate rendering worker with atomic claims; stronger provider-side idempotency/reconciliation remains in progress.
 - Media: authenticated streaming ingestion, private shared volume, signed review playback, provider-backed narration and scene-image adapters, and an FFmpeg H.264 render worker. S3-compatible object storage remains planned.
 - Web application: responsive Next.js/TypeScript dashboard, statically exported for container hosting and Android packaging.
-- Integrations: Google OAuth, YouTube Data API topic research and resumable upload adapters, plus YouTube Analytics API ingestion. Topic research requires `YOUTUBE_DATA_API_KEY` in the API environment.
+- Integrations: Google OAuth, YouTube Data API topic research and resumable upload adapters, plus YouTube Analytics API ingestion and weekly channel-level performance insights. Topic research requires `YOUTUBE_DATA_API_KEY` in the API environment.
 
 ## Repository status
 
