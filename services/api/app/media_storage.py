@@ -3,8 +3,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO, Iterator
-from urllib.parse import urlparse
+from typing import Iterator
 
 from app.config import get_settings
 
