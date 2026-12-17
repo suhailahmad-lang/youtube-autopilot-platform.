@@ -161,6 +161,7 @@ class PublishJobRecord(Base, TimestampMixin):
         UniqueConstraint("idempotency_key", name="uq_publish_job_idempotency_key"),
         Index("ix_publish_jobs_owner_state", "owner_id", "state"),
         Index("ix_publish_jobs_state_scheduled", "state", "scheduled_at"),
+        Index("ix_publish_jobs_lease_expiry", "state", "lease_expires_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
