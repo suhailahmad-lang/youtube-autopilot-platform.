@@ -5,3 +5,14 @@
 .review-video{display:block;width:100%;max-height:520px;aspect-ratio:16/9;object-fit:contain;background:#05080e;border:1px solid var(--line);border-radius:12px;margin:14px 0}
 
 .plan-list{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}.plan-card{padding:17px;border:1px solid #2b384e;background:#141f31;border-radius:13px;margin:12px 0;display:grid;gap:10px}.plan-card h3{margin:0}.plan-card p{margin:0}.plan-card details{font-size:11px;color:#b9c5d7}.plan-card summary{cursor:pointer;color:#dbe5f3}.plan-card button{justify-self:start}.plan-card .review-top{align-items:center}
+
+
+.thumbnail-preview {
+  display: block;
+  width: min(100%, 520px);
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid var(--border, #ddd);
+  margin-top: 12px;
+}
