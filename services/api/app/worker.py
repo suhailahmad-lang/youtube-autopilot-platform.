@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import socket
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -30,8 +31,7 @@ from app.db.session import SessionFactory
 from app.publish_queue import (
     PublishJobNotReadyError,
     claim_next_publish_job,
-    load_approved_publish_context,
-)
+    load_approved_publish_context,\n    renew_publish_job_lease,\n)
 from app.youtube_credentials import decrypt_youtube_refresh_token
 from app.youtube_upload import (
     YoutubeReauthorizationRequired,
@@ -135,6 +135,27 @@ def _record_failure(
             db.commit()
 
 
+def _lease_heartbeat(claimed, worker_id: str, stop: threading.Event) -> None:
+    """Keep long-running resumable uploads leased while work is active."""
+    while not stop.wait(60):
+        try:
+            with SessionFactory() as db:
+                renewed = renew_publish_job_lease(
+                    db,
+                    job_id=claimed.id,
+                    owner_id=claimed.owner_id,
+                    worker_id=worker_id,
+                    lease_seconds=300,
+                )
+                db.commit()
+            if not renewed:
+                logger.error("Publish job lease lost: job=%s", claimed.id)
+                return
+        except Exception:
+            logger.exception("Could not renew publish job lease: job=%s", claimed.id)
+            return
+
+
 def process_one_job(worker_id: str) -> bool:
     """Claim and process one due job. Returns False when the queue is empty."""
     with SessionFactory() as db:
@@ -144,6 +165,14 @@ def process_one_job(worker_id: str) -> bool:
             return False
         db.commit()
 
+    heartbeat_stop = threading.Event()
+    heartbeat = threading.Thread(
+        target=_lease_heartbeat,
+        args=(claimed, worker_id, heartbeat_stop),
+        name=f"publish-lease-{claimed.id}",
+        daemon=True,
+    )
+    heartbeat.start()
     try:
         with SessionFactory() as db:
             context = load_approved_publish_context(
@@ -282,6 +311,9 @@ def process_one_job(worker_id: str) -> bool:
             channel_id=claimed.channel_id,
         )
         logger.exception("Publish job failed: job=%s", claimed.id)
+    finally:
+        heartbeat_stop.set()
+        heartbeat.join(timeout=2)
     return True
 
 
