@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
 from app.config import get_settings
-from app.db.models import AuditEvent, Channel, ChannelProfile, ContentPlanRecord, ScriptDraftRecord
+from app.db.models import AuditEvent, Channel, ChannelProfile, ContentPlanRecord, ProductionJobRecord, ScriptDraftRecord
 from app.db.session import get_db_session
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
 from app.workflows.script_generation import ScriptGenerationError, generate_video_script
@@ -365,6 +365,23 @@ def review_script_draft(
         raise HTTPException(status_code=409, detail="Only pending script drafts can be reviewed")
     draft.status = payload.decision
     draft.review_note = payload.note
+    if payload.decision == "approved":
+        existing_job = db.scalar(
+            select(ProductionJobRecord).where(
+                ProductionJobRecord.script_draft_id == draft.id,
+                ProductionJobRecord.owner_id == user.id,
+            )
+        )
+        if existing_job is None:
+            db.add(
+                ProductionJobRecord(
+                    owner_id=user.id,
+                    channel_id=channel_id,
+                    script_draft_id=draft.id,
+                    status="queued",
+                    script_snapshot_json=draft.script_json,
+                )
+            )
     db.add(
         AuditEvent(
             owner_id=user.id,
@@ -386,3 +403,45 @@ def review_script_draft(
         review_note=draft.review_note,
         created_at=draft.created_at.isoformat(),
     )
+
+
+class ProductionJobListItem(BaseModel):
+    id: UUID
+    script_draft_id: UUID
+    channel_id: UUID
+    status: str
+    script_snapshot: dict
+    output_media_object_key: str | None
+    error_message: str | None
+    created_at: str
+
+
+@router.get("/{channel_id}/production-jobs", response_model=list[ProductionJobListItem])
+def list_production_jobs(
+    channel_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> list[ProductionJobListItem]:
+    """List durable production hand-offs; rendering is performed by a separate worker."""
+    _channel_or_404(db, channel_id, user.id)
+    jobs = db.scalars(
+        select(ProductionJobRecord)
+        .where(
+            ProductionJobRecord.channel_id == channel_id,
+            ProductionJobRecord.owner_id == user.id,
+        )
+        .order_by(ProductionJobRecord.created_at.desc())
+    ).all()
+    return [
+        ProductionJobListItem(
+            id=job.id,
+            script_draft_id=job.script_draft_id,
+            channel_id=job.channel_id,
+            status=job.status,
+            script_snapshot=job.script_snapshot_json,
+            output_media_object_key=job.output_media_object_key,
+            error_message=job.error_message,
+            created_at=job.created_at.isoformat(),
+        )
+        for job in jobs
+    ]
