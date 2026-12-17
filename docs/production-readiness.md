@@ -29,10 +29,11 @@ This checklist separates repository implementation from live infrastructure and 
 
 ## Required before a real deployment
 
-- [ ] Provision server infrastructure, DNS, TLS reverse proxy, persistent PostgreSQL storage, monitoring, and alerting; configure and verify either persistent filesystem media or a private S3-compatible bucket.
+- [ ] Provision server infrastructure, DNS records for APP_DOMAIN/API_DOMAIN, persistent PostgreSQL storage, monitoring, and alerting; Caddy automatic HTTPS reverse-proxy configuration is included in Compose. Configure and verify either persistent filesystem media or a private S3-compatible bucket.
 - [ ] Set unique production secrets and provider credentials outside Git.
 - [ ] Register the exact Google OAuth redirect URI and configure YouTube Data API access.
-- [ ] Apply database migrations 0001–0027 to a real PostgreSQL database as its administrator.
+- [x] CI applies the complete ordered migration chain to a disposable PostgreSQL 16 database and verifies the migration ledger.
+- [ ] Apply database migrations 0001–0027 to the real production PostgreSQL database as its administrator.
 - [ ] Verify database roles, RLS policies, grants, and claim/recovery functions against PostgreSQL; CI API tests do not replace this verification.
 - [ ] Verify the API, publishing worker, render worker, and automation worker start and remain healthy against the deployed database and persistent media volume.
 - [ ] Configure the reverse proxy to stream large request bodies and permit the configured upload size.
@@ -63,7 +64,8 @@ A green CI run verifies code-level checks only. It does not mean a production se
 - [x] Compose now passes `YOUTUBE_DATA_API_KEY` into the API container so source-linked topic research can be enabled in production.
 - [x] Web container has an HTTP health check; static web server sends baseline anti-sniffing, clickjacking, referrer, and permissions-policy headers.
 - [x] Add an operator-triggered PostgreSQL custom-format and private-media backup script with restrictive local permissions and SHA-256 manifests.
-- [ ] Host-level TLS reverse proxy, firewall, DNS, off-host encrypted backup retention, restore drills, and monitoring must be provisioned and verified on the target host.
+- [x] Add Caddy automatic HTTPS reverse proxy for APP_DOMAIN/API_DOMAIN, including persistent certificate and configuration volumes.
+- [ ] Point both domain DNS records to the production host, expose ports 80/443, and verify certificate issuance; firewall, off-host encrypted backup retention, restore drills, and monitoring must be provisioned and verified on the target host.
 - [x] Add a production environment validator that rejects example secrets, weak/reused database passwords, invalid encryption keys, and non-HTTPS provider/API origins before deployment; automated tests cover valid configuration and key/password/endpoint rejection.
 - [x] Add an idempotent production deployment script that validates secrets and Compose, starts PostgreSQL, applies migrations, builds services, and checks API/web readiness plus worker process state.
 - [x] Add a post-deployment smoke-test script that revalidates production configuration, checks all six runtime services, verifies PostgreSQL, and probes API liveness/readiness plus the web listener.
