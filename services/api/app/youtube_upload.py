@@ -44,6 +44,7 @@ def refresh_access_token(
     client_id: str,
     client_secret: str,
     refresh_token: str,
+    on_refresh_token=None,
 ) -> str:
     response = client.post(
         TOKEN_URL,
