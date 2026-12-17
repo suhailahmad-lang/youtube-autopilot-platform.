@@ -86,7 +86,7 @@ def test_channel_automation_is_owner_scoped_and_never_approves_or_publishes(monk
             with factory() as db:
                 schedules = db.scalars(select(ChannelAutomationSchedule)).all()
                 actions = db.scalars(select(AuditEvent.action)).all()
-                assert schedules[0].lease_expires_at == active_lease
+                assert schedules[0].lease_expires_at.replace(tzinfo=timezone.utc) == active_lease
             assert len(schedules) == 1
             assert set(actions) == {"channel.automation.updated"}
     finally:
