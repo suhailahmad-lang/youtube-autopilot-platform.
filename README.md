@@ -180,6 +180,17 @@ Apply `services/api/migrations/0015_calendar_events.sql` after migration 0014, f
 **Important:** editorial calendar events are planning records only. They do not create publish jobs, authorize a YouTube upload, or bypass the final video approval gate. A separate approved release candidate and its approval record are still required before publishing.
 
 
+## Automated video production review and revisions
+
+- Approved script drafts enter the durable production queue and are rendered by the separate render worker.
+- A completed render is submitted to the owner through `POST /channels/{channel_id}/production-jobs/{job_id}/submit-video-review`. The dashboard provides a private preview URL while the job is awaiting review.
+- Final review uses `POST /channels/{channel_id}/production-jobs/{job_id}/video-review` with `approved`, `changes_requested`, or `rejected`. Approval creates the exact media-bound release candidate and queues its publish job; the dashboard confirms that approval queues the YouTube upload (private visibility by default).
+- A change request moves the production job to `revision_requested`. The owner can then call `POST /channels/{channel_id}/production-jobs/{job_id}/revise-video` with a required editorial note. The AI revision adapter receives the previous script and review feedback, validates a complete replacement script, stores the new snapshot, and queues a fresh render. The new render must pass the final video review gate again.
+- Revision generation requires `AI_PROVIDER_BASE_URL`, `AI_PROVIDER_API_KEY`, and `AI_PROVIDER_MODEL`. Provider failures leave the job in `revision_requested`; they do not silently reuse or approve the previous render.
+- Migration `0020_production_revision_state.sql` adds the `revision_requested` state to the PostgreSQL status constraint. Apply all migrations before deploying API and render-worker code.
+
+
+
 ## Production deployment runbook
 
 Production deployment is an operator-run procedure; CI does not provision cloud resources or publish a live service.
