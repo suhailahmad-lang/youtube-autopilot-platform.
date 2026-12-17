@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import tempfile
 import time
+
+import httpx
 from pathlib import Path
 from uuid import uuid4
 
@@ -19,6 +21,7 @@ from sqlalchemy import select, text
 
 from app.config import get_settings
 from app.db.models import AuditEvent, ProductionJobRecord
+from app.workflows.narration_generation import generate_narration_audio
 
 logger = logging.getLogger("youtube_autopilot.render_worker")
 
@@ -56,7 +59,7 @@ def _run(command: list[str]) -> None:
         raise RuntimeError(f"FFmpeg command failed: {detail}")
 
 
-def render_storyboard(snapshot: dict, destination: Path, video_format: str = "short") -> None:
+def render_storyboard(snapshot: dict, destination: Path, video_format: str = "short", narration_audio: Path | None = None) -> None:
     """Render script cards into a valid H.264 MP4; no external media is fabricated."""
     ffmpeg = shutil.which("ffmpeg")
     ffprobe = shutil.which("ffprobe")
@@ -106,11 +109,34 @@ def render_storyboard(snapshot: dict, destination: Path, video_format: str = "sh
             "".join(f"file '{path.as_posix()}'\n" for path in segment_paths),
             encoding="utf-8",
         )
+        silent_output = work / "storyboard-silent.mp4"
         _run([
             ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
             "-f", "concat", "-safe", "0", "-i", str(concat_file),
-            "-c", "copy", "-movflags", "+faststart", str(destination),
+            "-c", "copy", "-movflags", "+faststart", str(silent_output),
         ])
+        if narration_audio is not None:
+            audio_probe = subprocess.run(
+                [ffprobe, "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=noprint_wrappers=1:nokey=1", str(narration_audio)],
+                capture_output=True, text=True, timeout=30,
+            )
+            if audio_probe.returncode:
+                raise RuntimeError("Narration audio failed duration validation")
+            audio_duration = float(audio_probe.stdout.strip())
+            storyboard_duration = len(cards) * 5
+            padding = max(0.0, audio_duration - storyboard_duration + 0.5)
+            _run([
+                ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(silent_output), "-i", str(narration_audio),
+                "-vf", f"tpad=stop_mode=clone:stop_duration={padding:.3f}",
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart",
+                str(destination),
+            ])
+        else:
+            shutil.copyfile(silent_output, destination)
     probe = subprocess.run(
         [ffprobe, "-v", "error", "-show_entries", "format=duration",
          "-show_entries", "stream=codec_type,codec_name,width,height",
@@ -124,6 +150,8 @@ def render_storyboard(snapshot: dict, destination: Path, video_format: str = "sh
     streams = metadata.get("streams", [])
     if not any(s.get("codec_type") == "video" and s.get("codec_name") == "h264" for s in streams):
         raise RuntimeError("Rendered output does not contain an H.264 video stream")
+    if narration_audio is not None and not any(s.get("codec_type") == "audio" for s in streams):
+        raise RuntimeError("Rendered output is missing its narration audio stream")
     if destination.stat().st_size < 10_000:
         raise RuntimeError("Rendered MP4 is unexpectedly small")
 
@@ -148,7 +176,21 @@ def process_one_job() -> bool:
     object_key = f"{channel_id}/renders/{object_name}"
     output = Path(settings.media_storage_root) / object_key
     try:
-        render_storyboard(snapshot, output, str(snapshot.get("video_format") or snapshot.get("format") or "short"))
+        if not all((settings.tts_provider_base_url, settings.tts_provider_api_key, settings.tts_provider_model, settings.tts_provider_voice)):
+            raise RuntimeError("TTS provider is not configured; set TTS_PROVIDER_BASE_URL, TTS_PROVIDER_API_KEY, TTS_PROVIDER_MODEL and TTS_PROVIDER_VOICE")
+        narration = snapshot.get("narration")
+        if not isinstance(narration, str) or not narration.strip():
+            narration = " ".join(_scene_texts(snapshot))
+        narration_file = output.with_suffix(".mp3")
+        with httpx.Client() as client:
+            generate_narration_audio(
+                client=client, base_url=settings.tts_provider_base_url,
+                api_key=settings.tts_provider_api_key.get_secret_value(),
+                model=settings.tts_provider_model, voice=settings.tts_provider_voice,
+                text=narration, destination=narration_file,
+            )
+        render_storyboard(snapshot, output, str(snapshot.get("video_format") or snapshot.get("format") or "short"), narration_audio=narration_file)
+        narration_file.unlink(missing_ok=True)
         with _session_factory() as db:
             _set_owner_context(db, owner_id)
             current = db.scalar(
