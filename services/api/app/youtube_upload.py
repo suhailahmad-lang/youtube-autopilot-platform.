@@ -28,6 +28,10 @@ class YoutubeReauthorizationRequired(YoutubeUploadError):
     """Google rejected the stored refresh token; the channel must reconnect."""
 
 
+class YoutubeUploadOutcomeUnknown(YoutubeUploadError):
+    """A network failure may have happened after YouTube accepted upload bytes."""
+
+
 @dataclass(frozen=True, slots=True)
 class YoutubeUploadResult:
     video_id: str
@@ -152,28 +156,35 @@ def upload_video_resumable(
             if not chunk:
                 raise YoutubeUploadError("Media file ended before the declared size")
             end = offset + len(chunk) - 1
-            response = client.put(
-                upload_url,
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "Content-Length": str(len(chunk)),
-                    "Content-Type": content_type,
-                    "Content-Range": f"bytes {offset}-{end}/{size}",
-                },
-                content=chunk,
-                timeout=120.0,
-            )
+            try:
+                response = client.put(
+                    upload_url,
+                    headers={
+                        "Authorization": f"Bearer {access_token}",
+                        "Content-Length": str(len(chunk)),
+                        "Content-Type": content_type,
+                        "Content-Range": f"bytes {offset}-{end}/{size}",
+                    },
+                    content=chunk,
+                    timeout=120.0,
+                )
+            except httpx.HTTPError as exc:
+                raise YoutubeUploadOutcomeUnknown(
+                    "YouTube upload connection failed after a media request; automatic retry is paused to prevent duplicate videos"
+                ) from exc
             if response.status_code in {200, 201}:
                 try:
                     payload = response.json()
                     video_id = payload["id"]
                     status = payload["status"]["uploadStatus"]
                 except (ValueError, KeyError, TypeError):
-                    raise YoutubeUploadError(
-                        "YouTube completed the upload but returned an invalid response"
+                    raise YoutubeUploadOutcomeUnknown(
+                        "YouTube returned a completion response without a usable video ID; automatic retry is paused"
                     ) from None
                 if not isinstance(video_id, str) or not video_id:
-                    raise YoutubeUploadError("YouTube response did not include a video ID")
+                    raise YoutubeUploadOutcomeUnknown(
+                        "YouTube may have completed the upload but did not return a usable video ID; automatic retry is paused"
+                    )
                 return YoutubeUploadResult(video_id=video_id, status=str(status))
             if response.status_code == 308:
                 accepted_range = response.headers.get("Range")
@@ -206,6 +217,10 @@ def upload_video_resumable(
                 offset = next_offset
                 media.seek(offset)
                 continue
+            if response.status_code == 408 or response.status_code >= 500:
+                raise YoutubeUploadOutcomeUnknown(
+                    f"YouTube returned HTTP {response.status_code} after a media request; automatic retry is paused to prevent duplicate videos"
+                )
             if response.is_error:
                 raise YoutubeUploadError(
                     f"YouTube media upload failed with HTTP {response.status_code}"
