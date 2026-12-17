@@ -6,10 +6,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
 from app.db.models import User
-from app.db.session import get_db_session
 
 
 def test_register_login_and_authenticated_profile(monkeypatch) -> None:
+    # Configure settings before importing the DB session module, which creates
+    # its engine at import time.
     monkeypatch.setenv("APP_SECRET_KEY", "test-only-secret-not-used-for-production")
     monkeypatch.setenv(
         "DATABASE_URL",
@@ -18,6 +19,7 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
     get_settings.cache_clear()
 
     from app import auth, main
+    from app.db.session import get_db_session
 
     engine = create_engine("sqlite://")
     User.__table__.create(engine)
