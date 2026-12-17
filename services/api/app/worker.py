@@ -30,7 +30,9 @@ from app.db.models import (
 from app.publish_queue import (
     PublishJobNotReadyError,
     claim_next_publish_job,
-    load_approved_publish_context,\n    renew_publish_job_lease,\n)
+    load_approved_publish_context,
+    renew_publish_job_lease,
+)
 from app.youtube_credentials import decrypt_youtube_refresh_token
 from app.youtube_upload import (
     YoutubeReauthorizationRequired,
@@ -39,7 +41,14 @@ from app.youtube_upload import (
     upload_video_resumable,
 )
 
-logger = logging.getLogger("youtube_autopilot.worker")\n\n\ndef _session_factory():\n    # Keep helper imports usable without loading runtime database settings.\n    from app.db.session import SessionFactory\n\n    return SessionFactory
+logger = logging.getLogger("youtube_autopilot.worker")
+
+
+def _session_factory():
+    # Keep helper imports usable without loading runtime database settings.
+    from app.db.session import SessionFactory
+
+    return SessionFactory
 
 
 def resolve_media_path(storage_root: str | Path, object_key: str) -> Path:
@@ -138,7 +147,7 @@ def _lease_heartbeat(claimed, worker_id: str, stop: threading.Event) -> None:
     """Keep long-running resumable uploads leased while work is active."""
     while not stop.wait(60):
         try:
-            with SessionFactory() as db:
+            with _session_factory() as db:
                 renewed = renew_publish_job_lease(
                     db,
                     job_id=claimed.id,
@@ -157,7 +166,7 @@ def _lease_heartbeat(claimed, worker_id: str, stop: threading.Event) -> None:
 
 def process_one_job(worker_id: str) -> bool:
     """Claim and process one due job. Returns False when the queue is empty."""
-    with SessionFactory() as db:
+    with _session_factory() as db:
         claimed = claim_next_publish_job(db, worker_id=worker_id)
         if claimed is None:
             db.rollback()
@@ -173,7 +182,7 @@ def process_one_job(worker_id: str) -> bool:
     )
     heartbeat.start()
     try:
-        with SessionFactory() as db:
+        with _session_factory() as db:
             context = load_approved_publish_context(
                 db, claimed_job=claimed, worker_id=worker_id
             )
@@ -205,7 +214,7 @@ def process_one_job(worker_id: str) -> bool:
             )
 
             # Re-check lease and approval after token exchange and directly before upload.
-            with SessionFactory() as db:
+            with _session_factory() as db:
                 context = load_approved_publish_context(
                     db, claimed_job=claimed, worker_id=worker_id
                 )
@@ -221,7 +230,7 @@ def process_one_job(worker_id: str) -> bool:
                 )
 
         # Persist the YouTube ID and candidate state together only after confirmed success.
-        with SessionFactory() as db:
+        with _session_factory() as db:
             from app.db.session import set_owner_context
 
             set_owner_context(db, owner_id)
