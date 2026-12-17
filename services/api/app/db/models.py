@@ -270,6 +270,7 @@ class PublishJobState(str, enum.Enum):
     SUCCEEDED = "succeeded"
     RETRYABLE_FAILED = "retryable_failed"
     PERMANENTLY_FAILED = "permanently_failed"
+    RECONCILIATION_REQUIRED = "reconciliation_required"
     CANCELLED = "cancelled"
 
 
