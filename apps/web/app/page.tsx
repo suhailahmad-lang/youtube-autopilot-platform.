@@ -468,7 +468,7 @@ export default function Home() {
   }
 
   async function reviseProductionVideo(job: ProductionJob) {
-    const note = window.prompt("Describe the changes needed in the script/video:");
+    const note = window.prompt("Review the requested changes and add any extra instructions:", job.error_message || "");
     if (note === null || note.trim().length < 5) return;
     setBusy(true);
     try {
@@ -486,7 +486,7 @@ export default function Home() {
       ? window.prompt(decision === "changes_requested" ? "What should be changed?" : "Why are you rejecting this video?")
       : null;
     if ((decision === "changes_requested" || decision === "rejected") && note === null) return;
-    if (decision === "approved" && !window.confirm("Approve this final video? This records your review only; it does not publish the video.")) return;
+    if (decision === "approved" && !window.confirm("Approve this final video and queue it for YouTube upload? The upload will follow its publish schedule (private visibility by default).")) return;
     setBusy(true);
     try {
       await request(`/channels/${job.channel_id}/production-jobs/${job.id}/video-review`, {
