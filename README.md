@@ -5,7 +5,7 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 ## Product boundary
 
 - Supports multiple independently configured channels and both Shorts and long-form production workflows.
-- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics. Strategy-based planning, AI script drafts, on-demand source-linked YouTube topic research, analytics ingestion, and persisted owner-scoped editorial calendar events, a unified all-channel calendar view, and atomic bulk event creation, portfolio-wide editorial brief generation, and dashboard-driven script draft creation for each configured channel are implemented; automated recurring research, performance feedback automation, and full production-grade visual editing remain in progress.
+- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics. Strategy-based planning, AI script drafts, on-demand source-linked YouTube topic research, analytics ingestion, and persisted owner-scoped editorial calendar events, a unified all-channel calendar view, and atomic bulk event creation, portfolio-wide editorial brief generation, concurrent dashboard-driven script draft creation for configured channels, and bounded render-worker retries with exponential backoff are implemented; automated recurring research, performance feedback automation, and full production-grade visual editing remain in progress.
 - **Public publishing is approval-gated.** A video cannot be uploaded or scheduled for public release until an authorized owner approves that exact release candidate.
 - Provider credentials and secrets are supplied at deployment time. Never commit them to this repository.
 - External AI, media, storage, and YouTube integrations are adapters; provider quotas, costs, and availability remain real operational constraints.
@@ -14,7 +14,7 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 
 - API: Python, FastAPI, Pydantic settings.
 - Persistence: PostgreSQL; migrations are managed separately from application startup.
-- Background execution: PostgreSQL publishing outbox plus a separate rendering worker with atomic claims; stronger provider-side idempotency/reconciliation remains in progress.
+- Background execution: PostgreSQL publishing outbox plus a separate rendering worker with atomic claims, three-attempt bounded retry policy, and delayed exponential backoff; stronger provider-side idempotency/reconciliation remains in progress.
 - Media: authenticated streaming ingestion, private shared volume, signed review playback, provider-backed narration and scene-image adapters, and an FFmpeg H.264 render worker. S3-compatible object storage remains planned.
 - Web application: responsive Next.js/TypeScript dashboard, statically exported for container hosting and Android packaging.
 - Integrations: Google OAuth, YouTube Data API topic research and resumable upload adapters, plus YouTube Analytics API ingestion and weekly channel-level performance insights. Topic research requires `YOUTUBE_DATA_API_KEY` in the API environment.
