@@ -54,6 +54,25 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
             )
             assert duplicate.status_code == 409
 
+            # Registration attempts are limited across different email addresses
+            # from the same client IP, preventing easy account-creation abuse.
+            for index in range(3):
+                allowed_registration = client.post(
+                    "/auth/register",
+                    json={
+                        "email": f"new-owner-{index}@example.com",
+                        "password": "a-secure-test-password",
+                    },
+                )
+                assert allowed_registration.status_code == 201
+
+            blocked_registration = client.post(
+                "/auth/register",
+                json={"email": "extra-owner@example.com", "password": "a-secure-test-password"},
+            )
+            assert blocked_registration.status_code == 429
+            assert blocked_registration.headers["Retry-After"] == "3600"
+
             login = client.post(
                 "/auth/login",
                 json={"email": "OWNER@example.com", "password": "a-secure-test-password"},
