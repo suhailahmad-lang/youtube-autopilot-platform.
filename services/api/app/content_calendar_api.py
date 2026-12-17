@@ -6,12 +6,12 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
-from app.db.models import AuditEvent, CalendarEventRecord, Channel, ChannelProfile, ContentPlanRecord, PublishJobRecord, PublishJobState
+from app.db.models import AuditEvent, CalendarEventRecord, Channel, ChannelProfile, ContentPlanRecord
 from app.db.session import get_db_session, set_owner_context
 from app.workflows.content_calendar import build_calendar_slots
 from app.workflows.content_planning import ChannelStrategy, ContentBrief, build_content_briefs
@@ -269,20 +269,15 @@ def update_calendar_event(
             raise HTTPException(status_code=422, detail="working_title cannot be empty")
     if "pillar" in changes:
         changes["pillar"] = changes["pillar"].strip() or "General"
-    linked_job = None
-    if event.publish_job_id is not None:
-        linked_job = db.scalar(select(PublishJobRecord).where(
-            PublishJobRecord.id == event.publish_job_id,
-            PublishJobRecord.owner_id == user.id,
-        ).with_for_update())
-        if linked_job is None or linked_job.state not in {
-            PublishJobState.QUEUED, PublishJobState.RETRYABLE_FAILED
-        }:
+    if event.publish_job_id is not None and "scheduled_at" in changes:
+        rescheduled = db.scalar(
+            text("SELECT public.reschedule_queued_publish_job(:job_id, :owner_id, :scheduled_at)"),
+            {"job_id": event.publish_job_id, "owner_id": user.id, "scheduled_at": changes["scheduled_at"]},
+        )
+        if not rescheduled:
             raise HTTPException(status_code=409, detail="This publish job has already started or finished")
     for key, value in changes.items():
         setattr(event, key, value)
-    if linked_job is not None and "scheduled_at" in changes:
-        linked_job.scheduled_at = changes["scheduled_at"]
     try:
         db.flush()
         db.add(AuditEvent(
@@ -320,16 +315,13 @@ def cancel_calendar_event(
         raise HTTPException(status_code=404, detail="Calendar event not found")
     if event.status == "cancelled":
         return event
-    linked_job = None
     if event.publish_job_id is not None:
-        linked_job = db.scalar(select(PublishJobRecord).where(
-            PublishJobRecord.id == event.publish_job_id,
-            PublishJobRecord.owner_id == user.id,
-        ).with_for_update())
-        if linked_job is not None:
-            if linked_job.state not in {PublishJobState.QUEUED, PublishJobState.RETRYABLE_FAILED}:
-                raise HTTPException(status_code=409, detail="This publish job has already started or finished")
-            linked_job.state = PublishJobState.CANCELLED
+        cancelled = db.scalar(
+            text("SELECT public.cancel_queued_publish_job(:job_id, :owner_id)"),
+            {"job_id": event.publish_job_id, "owner_id": user.id},
+        )
+        if not cancelled:
+            raise HTTPException(status_code=409, detail="This publish job has already started or finished")
     event.status = "cancelled"
     db.add(AuditEvent(
         owner_id=user.id,
@@ -338,7 +330,7 @@ def cancel_calendar_event(
         action="calendar_event.cancelled",
         resource_type="calendar_event",
         resource_id=str(event.id),
-        details_json={},
+        details_json={"publish_job_id": str(event.publish_job_id) if event.publish_job_id else None},
     ))
     db.commit()
     db.refresh(event)
