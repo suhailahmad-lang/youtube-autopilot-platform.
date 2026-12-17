@@ -111,7 +111,7 @@ The publishing worker entrypoint is `python -m app.worker`. It uses PostgreSQL l
 
 ## Narration, scene artwork, and video rendering
 
-The dedicated `render-worker` service claims approved script jobs from PostgreSQL, generates narration through an OpenAI-compatible `/audio/speech` endpoint, generates one original scene image per script scene through an OpenAI-compatible `/images/generations` endpoint, and assembles the result with FFmpeg into an H.264 MP4. The worker validates the MP4 with `ffprobe` before moving it to the human video-review queue. It does not publish videos.
+The dedicated `render-worker` service claims approved script jobs from PostgreSQL, generates narration through an OpenAI-compatible `/audio/speech` endpoint, generates one original scene image per script scene through an OpenAI-compatible `/images/generations` endpoint, and assembles the result with FFmpeg into an H.264 MP4. The worker validates the MP4 with `ffprobe` before moving it to the human video-review queue. It embeds selectable scene-level subtitles as an MP4 `mov_text` track; cue timing is estimated from scene word counts across the narration duration and is not word-level alignment. It does not publish videos.
 
 Configure these deployment-only values before starting the render worker:
 
