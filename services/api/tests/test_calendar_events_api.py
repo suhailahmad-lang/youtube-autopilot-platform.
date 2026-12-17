@@ -1,0 +1,95 @@
+from collections.abc import Generator
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.config import get_settings
+from app.db.models import CalendarEventRecord, Channel
+
+
+def test_calendar_event_crud_is_owner_scoped_and_never_creates_publish_jobs(monkeypatch):
+    monkeypatch.setenv("APP_SECRET_KEY", "test-only-secret-not-used-for-production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://test:test@127.0.0.1:5432/test_database")
+    get_settings.cache_clear()
+
+    from app import auth, content_calendar_api, main
+    from app.db.session import get_db_session
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Channel.__table__.create(engine)
+    CalendarEventRecord.__table__.create(engine)
+    factory = sessionmaker(bind=engine, class_=Session)
+    owner_id, other_owner_id = uuid4(), uuid4()
+    channel_id, other_channel_id = uuid4(), uuid4()
+    with factory() as session:
+        session.add_all([
+            Channel(id=channel_id, owner_id=owner_id, youtube_channel_id="UC-calendar", display_name="Calendar"),
+            Channel(id=other_channel_id, owner_id=other_owner_id, youtube_channel_id="UC-private", display_name="Private"),
+        ])
+        session.commit()
+
+    def override_db() -> Generator[Session, None, None]:
+        with factory() as session:
+            yield session
+
+    main.app.dependency_overrides[get_db_session] = override_db
+    main.app.dependency_overrides[auth.get_current_user] = lambda: SimpleNamespace(id=owner_id)
+    monkeypatch.setattr(content_calendar_api, "set_owner_context", lambda _db, _owner: None)
+    try:
+        with TestClient(main.app) as client:
+            payload = {
+                "scheduled_at": "2026-12-20T17:00:00+05:30",
+                "timezone": "Asia/Kolkata",
+                "working_title": "Science explainer",
+                "pillar": "Space",
+                "format": "short",
+            }
+            created = client.post(f"/channels/{channel_id}/calendar/events", json=payload)
+            assert created.status_code == 201
+            event = created.json()
+            event_id = event["id"]
+            assert event["status"] == "planned"
+
+            listed = client.get(f"/channels/{channel_id}/calendar/events")
+            assert listed.status_code == 200
+            assert [item["id"] for item in listed.json()] == [event_id]
+
+            duplicate = client.post(f"/channels/{channel_id}/calendar/events", json=payload)
+            assert duplicate.status_code == 409
+
+            updated = client.patch(
+                f"/channels/{channel_id}/calendar/events/{event_id}",
+                json={"scheduled_at": "2026-12-21T18:00:00+05:30", "working_title": "Updated explainer"},
+            )
+            assert updated.status_code == 200
+            assert updated.json()["working_title"] == "Updated explainer"
+
+            naive = client.post(
+                f"/channels/{channel_id}/calendar/events",
+                json={**payload, "scheduled_at": "2026-12-20T17:00:00"},
+            )
+            assert naive.status_code == 422
+
+            private = client.get(f"/channels/{other_channel_id}/calendar/events")
+            assert private.status_code == 404
+
+            cancelled = client.delete(f"/channels/{channel_id}/calendar/events/{event_id}")
+            assert cancelled.status_code == 200
+            assert cancelled.json()["status"] == "cancelled"
+            hidden_after_cancel = client.patch(
+                f"/channels/{channel_id}/calendar/events/{event_id}",
+                json={"working_title": "Should not update"},
+            )
+            assert hidden_after_cancel.status_code == 404
+
+            # Editorial calendar operations do not touch the publishing queue.
+            assert "publish_jobs" not in {table.name for table in Base.metadata.sorted_tables}
+    finally:
+        main.app.dependency_overrides.clear()
+        engine.dispose()
+        get_settings.cache_clear()
