@@ -21,5 +21,7 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install
+      - name: Lint web application
+        run: npm run lint
       - name: Build web application
         run: npm run build
