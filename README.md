@@ -14,10 +14,10 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 
 - API: Python, FastAPI, Pydantic settings.
 - Persistence: PostgreSQL; migrations are managed separately from application startup.
-- Background execution: durable workflow orchestration (Temporal integration planned) with idempotent activities.
-- Media: FFmpeg workers and S3-compatible object storage.
+- Background execution: PostgreSQL publishing outbox, atomic lease claims, and a separately credentialed worker process; stronger provider-side idempotency/reconciliation remains in progress.
+- Media: authenticated streaming ingestion to a private shared volume, SHA-256 integrity binding, and signed review playback; FFmpeg processing and S3-compatible object storage remain planned.
 - Web application: responsive Next.js/TypeScript dashboard, statically exported for container hosting and Android packaging.
-- Integrations: YouTube Data API and Analytics API behind replaceable adapters.
+- Integrations: Google OAuth and YouTube Data API resumable upload adapter; YouTube Analytics API integration remains planned.
 
 ## Repository status
 
