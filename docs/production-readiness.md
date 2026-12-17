@@ -50,3 +50,14 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Real-device Android testing and signed release packaging.
 
 A green CI run verifies code-level checks only. It does not mean a production service, live Google integration, public website, or APK has been deployed.
+
+
+## Deployment operations
+
+- [x] Compose now passes `YOUTUBE_DATA_API_KEY` into the API container so source-linked topic research can be enabled in production.
+- [x] Web container has an HTTP health check; static web server sends baseline anti-sniffing, clickjacking, referrer, and permissions-policy headers.
+- [ ] Host-level TLS reverse proxy, firewall, DNS, backups, and monitoring must be provisioned and verified on the target host.
+- [ ] Apply migrations through the dedicated `migrate` Compose profile before starting application services.
+- [ ] Verify live health endpoints and a private upload on a dedicated test channel before onboarding real channels.
+
+See the README production deployment runbook for the operator sequence. These repository changes do not provision a host or claim a live deployment.
