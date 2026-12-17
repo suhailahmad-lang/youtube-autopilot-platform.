@@ -133,3 +133,13 @@ def test_smtp_credentials_must_be_paired(tmp_path: Path) -> None:
     result = run_validator(tmp_path, values)
     assert result.returncode == 1
     assert "SMTP_USERNAME and SMTP_PASSWORD" in result.stdout
+
+
+def test_app_and_api_domains_must_be_distinct(tmp_path: Path) -> None:
+    values = valid_environment()
+    values["API_DOMAIN"] = values["APP_DOMAIN"]
+    values["NEXT_PUBLIC_API_URL"] = f"https://{values['APP_DOMAIN']}"
+    values["GOOGLE_OAUTH_REDIRECT_URI"] = f"https://{values['APP_DOMAIN']}/integrations/youtube/callback"
+    result = run_validator(tmp_path, values)
+    assert result.returncode == 1
+    assert "APP_DOMAIN and API_DOMAIN must be different" in result.stdout
