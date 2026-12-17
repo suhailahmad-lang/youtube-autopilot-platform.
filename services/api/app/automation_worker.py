@@ -99,7 +99,7 @@ def process_due_schedules() -> int:
                     current_start=analytics_current_start,
                     current_end=analytics_end,
                     previous_start=analytics_previous_start,
-                    previous_end=analytics_end if not snapshots else analytics_previous_end,
+                    previous_end=analytics_previous_end,
                 )
                 for brief in briefs:
                     brief["analytics_context"] = {
