@@ -1,7 +1,6 @@
 from typing import Annotated, Literal
 import hashlib
 import json
-import os
 from pathlib import Path
 from uuid import uuid4
 from uuid import UUID
@@ -825,7 +824,6 @@ def generate_script_thumbnail(
     except ValueError:
         raise HTTPException(status_code=500, detail="Media storage path is not safe") from None
     object_name = f"thumbnail-{draft.id}-{uuid4().hex}.png"
-    destination = safe_dir / object_name
     temporary = safe_dir / f".{object_name}.part"
     try:
         with httpx.Client(timeout=120.0) as client:
