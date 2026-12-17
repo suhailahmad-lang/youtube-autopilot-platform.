@@ -10,8 +10,6 @@ services:
       - "443:443"
       - "443:443/udp"
     volumes:
-  caddy_data:
-  caddy_config:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
@@ -212,5 +210,7 @@ services:
         condition: service_healthy
 
 volumes:
+  caddy_data:
+  caddy_config:
   postgres_data:
   media_data:
