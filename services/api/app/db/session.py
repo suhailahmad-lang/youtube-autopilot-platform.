@@ -1,4 +1,6 @@
-from sqlalchemy import create_engine
+from uuid import UUID
+
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
@@ -10,6 +12,18 @@ engine = create_engine(
     pool_recycle=1800,
 )
 SessionFactory = sessionmaker(bind=engine, class_=Session, autoflush=False, expire_on_commit=False)
+
+
+def set_owner_context(session: Session, owner_id: UUID) -> None:
+    """Set PostgreSQL RLS identity for the current transaction only.
+
+    Call only after authenticating the owner on the server. The transaction-local
+    setting is reset automatically by PostgreSQL at transaction end.
+    """
+    session.execute(
+        text("SELECT set_config('app.owner_id', :owner_id, true)"),
+        {"owner_id": str(owner_id)},
+    )
 
 
 def get_db_session():
