@@ -175,7 +175,7 @@ def process_one_job() -> bool:
         logger.info("Rendered production job %s", job_id)
     except Exception as exc:
         output.unlink(missing_ok=True)
-        with SessionFactory() as db:
+        with _session_factory() as db:
             _set_owner_context(db, owner_id)
             current = db.scalar(
                 select(ProductionJobRecord).where(
