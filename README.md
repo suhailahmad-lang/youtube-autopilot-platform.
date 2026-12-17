@@ -45,3 +45,15 @@ The API now includes:
 Apply `services/api/migrations/0002_authentication.sql` after the initial schema migration. Set a unique random `APP_SECRET_KEY` of at least 32 bytes and keep it in the deployment secret manager, never in Git.
 
 This is the authentication foundation, not a complete public account-security program yet. Before internet-facing launch, add email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and a dedicated restricted database role. The API must be deployed behind TLS and an abuse-protection layer.
+
+## YouTube OAuth connection
+
+The API includes an owner-authenticated connection flow:
+- `POST /integrations/youtube/connect` creates a 10-minute, single-use OAuth state and returns the Google authorization URL.
+- `GET /integrations/youtube/callback` validates and consumes that state, exchanges the authorization code, verifies the accessible YouTube channel profile, and stores the channel connection.
+- Requested Google scopes are YouTube read-only and upload. Upload execution remains a separate approval-gated workflow; the OAuth callback does not upload or publish content.
+- Refresh tokens are encrypted with AES-256-GCM before persistence. The nonce is stored with the ciphertext, and the channel ID plus key version are authenticated as associated data.
+
+Apply `services/api/migrations/0003_youtube_oauth.sql` after migrations 0001 and 0002. Configure `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and `GOOGLE_OAUTH_REDIRECT_URI` in the deployment secret manager. The redirect URI must exactly match the URI registered in Google Cloud. Configure `YOUTUBE_TOKEN_ENCRYPTION_KEY` as URL-safe base64 encoding of a unique random 32-byte key and set `YOUTUBE_TOKEN_KEY_VERSION`. Never use the example or a shared development key in production.
+
+The current encryption-key configuration is a deployment secret, not a managed KMS integration. Before production launch, move key custody and rotation to a managed KMS or secrets-backed envelope-encryption service, restrict callback rate/abuse, add OAuth disconnect and token revocation, and test the production PostgreSQL RLS policies using the actual least-privilege application role.
