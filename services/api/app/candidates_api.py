@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -60,6 +61,18 @@ class CandidateResponse(BaseModel):
     media_object_key: str
     content_sha256: str
     publish_job_id: UUID | None = None
+
+
+
+class PublishJobResponse(BaseModel):
+    id: UUID
+    candidate_id: UUID
+    channel_id: UUID
+    candidate_version: int
+    state: str
+    scheduled_at: datetime
+    attempt_count: int
+    youtube_video_id: str | None = None
 
 
 def _content_hash(
@@ -354,3 +367,55 @@ def review_candidate(
     if publish_job is not None:
         response.publish_job_id = publish_job.id
     return response
+
+
+
+@router.get("/publish-jobs", response_model=list[PublishJobResponse])
+def list_publish_jobs(
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> list[PublishJobResponse]:
+    jobs = db.scalars(
+        select(PublishJobRecord)
+        .where(PublishJobRecord.owner_id == user.id)
+        .order_by(PublishJobRecord.created_at.desc())
+    ).all()
+    return [
+        PublishJobResponse(
+            id=job.id,
+            candidate_id=job.candidate_id,
+            channel_id=job.channel_id,
+            candidate_version=job.candidate_version,
+            state=job.state.value,
+            scheduled_at=job.scheduled_at,
+            attempt_count=job.attempt_count,
+            youtube_video_id=job.youtube_video_id,
+        )
+        for job in jobs
+    ]
+
+
+@router.get("/publish-jobs/{job_id}", response_model=PublishJobResponse)
+def get_publish_job(
+    job_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> PublishJobResponse:
+    job = db.scalar(
+        select(PublishJobRecord).where(
+            PublishJobRecord.id == job_id,
+            PublishJobRecord.owner_id == user.id,
+        )
+    )
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Publish job not found")
+    return PublishJobResponse(
+        id=job.id,
+        candidate_id=job.candidate_id,
+        channel_id=job.channel_id,
+        candidate_version=job.candidate_version,
+        state=job.state.value,
+        scheduled_at=job.scheduled_at,
+        attempt_count=job.attempt_count,
+        youtube_video_id=job.youtube_video_id,
+    )
