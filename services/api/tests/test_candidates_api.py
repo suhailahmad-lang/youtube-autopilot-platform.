@@ -124,7 +124,9 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
             assert reviewed.json()["state"] == CandidateState.APPROVED.value
 
             with factory() as session:
-                approval = session.scalar(select(ReleaseApprovalRecord))
+                approval = session.scalar(
+                    select(ReleaseApprovalRecord).where(ReleaseApprovalRecord.decision == "approved")
+                )
                 assert approval is not None
                 assert approval.candidate_version == revised_candidate["version"]
                 assert approval.content_sha256 == revised_candidate["content_sha256"]
