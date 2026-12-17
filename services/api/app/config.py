@@ -27,6 +27,14 @@ class Settings(BaseSettings):
     youtube_token_encryption_key: SecretStr | None = None
     youtube_token_key_version: str = "v1"
     media_storage_root: str = "/var/lib/youtube-autopilot/media"
+    media_storage_backend: str = "filesystem"
+    media_s3_bucket: str | None = None
+    media_s3_region: str = "us-east-1"
+    media_s3_endpoint_url: str | None = None
+    media_s3_access_key_id: str | None = None
+    media_s3_secret_access_key: SecretStr | None = None
+    media_s3_session_token: SecretStr | None = None
+    media_s3_addressing_style: str = "auto"
     media_max_upload_bytes: int = Field(default=4_294_967_296, gt=0)
     worker_poll_seconds: int = Field(default=5, gt=0, le=300)
     publish_max_attempts: int = Field(default=5, gt=0, le=20)
@@ -69,6 +77,31 @@ class Settings(BaseSettings):
             raise ValueError("YOUTUBE_TOKEN_ENCRYPTION_KEY must be URL-safe base64") from exc
         if len(decoded) != 32:
             raise ValueError("YOUTUBE_TOKEN_ENCRYPTION_KEY must decode to exactly 32 bytes")
+        return value
+
+    @field_validator("media_storage_backend")
+    @classmethod
+    def validate_media_storage_backend(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"filesystem", "s3"}:
+            raise ValueError("MEDIA_STORAGE_BACKEND must be filesystem or s3")
+        return normalized
+
+    @field_validator("media_s3_addressing_style")
+    @classmethod
+    def validate_s3_addressing_style(cls, value: str) -> str:
+        if value not in {"auto", "virtual", "path"}:
+            raise ValueError("MEDIA_S3_ADDRESSING_STYLE must be auto, virtual or path")
+        return value
+
+    @field_validator("media_s3_endpoint_url")
+    @classmethod
+    def validate_s3_endpoint(cls, value: str | None) -> str | None:
+        if value:
+            from urllib.parse import urlparse
+            parsed = urlparse(value)
+            if parsed.scheme != "https" or not parsed.netloc:
+                raise ValueError("MEDIA_S3_ENDPOINT_URL must be an absolute HTTPS URL")
         return value
 
     @property
