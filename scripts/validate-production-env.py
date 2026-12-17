@@ -104,6 +104,10 @@ def main() -> int:
         host = env.get(key, "").strip().lower()
         if host and (not hostname_pattern.fullmatch(host) or any(marker in host for marker in placeholders)):
             errors.append(f"{key} must be a real DNS hostname without scheme or path")
+    app_domain = env.get("APP_DOMAIN", "").strip().lower()
+    api_domain = env.get("API_DOMAIN", "").strip().lower()
+    if app_domain and api_domain and app_domain == api_domain:
+        errors.append("APP_DOMAIN and API_DOMAIN must be different hostnames")
     for key in ("NEXT_PUBLIC_API_URL", "GOOGLE_OAUTH_REDIRECT_URI", "WEB_APP_URL"):
         value = env.get(key, "")
         if value:
