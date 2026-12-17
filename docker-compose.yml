@@ -101,6 +101,21 @@ services:
       db:
         condition: service_healthy
 
+  automation-worker:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    command: ["python", "-m", "app.automation_worker"]
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Set APP_SECRET_KEY}
+      DATABASE_URL: postgresql+psycopg://youtube_worker:${WORKER_DB_PASSWORD}@db:5432/${POSTGRES_DB:-youtube_autopilot}
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-30}
+    depends_on:
+      db:
+        condition: service_healthy
+
   render-worker:
     build:
       context: .
