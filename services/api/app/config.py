@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     google_oauth_redirect_uri: str | None = None
     youtube_token_encryption_key: SecretStr | None = None
     youtube_token_key_version: str = "v1"
-    media_storage_root: str = "/var/lib/youtube-autopilot/media"
+    media_storage_root: str = "/var/lib/youtube-autopilot/media"\n    media_max_upload_bytes: int = Field(default=4_294_967_296, gt=0)
     worker_poll_seconds: int = Field(default=5, gt=0, le=300)
     publish_max_attempts: int = Field(default=5, gt=0, le=20)
 
