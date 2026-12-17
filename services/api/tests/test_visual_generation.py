@@ -105,7 +105,7 @@ def test_thumbnail_generation_rejects_jpeg_output(tmp_path: Path) -> None:
     import base64
 
     def handler(request: httpx.Request) -> httpx.Response:
-        jpeg_bytes = b"\\xff\\xd8\\xff" + b"jpeg-data"
+        jpeg_bytes = b"\xff\xd8\xff" + b"jpeg-data"
         return httpx.Response(
             200,
             json={"data": [{"b64_json": base64.b64encode(jpeg_bytes).decode()}]},
