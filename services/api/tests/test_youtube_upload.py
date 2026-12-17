@@ -263,3 +263,87 @@ def test_upload_server_error_pauses_for_reconciliation(tmp_path: Path):
             candidate=candidate,
             chunk_size=256 * 1024,
         )
+
+
+def test_resumable_upload_resumes_from_server_acknowledged_offset(tmp_path: Path):
+    media = tmp_path / "sample.mp4"
+    media.write_bytes(b"x" * (256 * 1024 + 10))
+    client = FakeHttpClient(
+        [
+            FakeResponse(308, headers={"Range": "bytes=0-262143"}),
+            FakeResponse(
+                201,
+                payload={"id": "resumed-video", "status": {"uploadStatus": "uploaded"}},
+            ),
+        ]
+    )
+    candidate = SimpleNamespace(metadata_json={}, title="Approved title", description="")
+    progress = []
+
+    result = upload_video_resumable(
+        client=client,
+        access_token="test-access-token",
+        media_path=media,
+        candidate=candidate,
+        upload_url="https://www.googleapis.com/upload/session/persisted",
+        acknowledged_offset=0,
+        on_progress=lambda offset, total: progress.append((offset, total)),
+        chunk_size=256 * 1024,
+    )
+
+    assert result.video_id == "resumed-video"
+    put_calls = [call for call in client.calls if call[0] == "put"]
+    assert len(put_calls) == 2
+    assert put_calls[0][2]["headers"]["Content-Range"] == f"bytes */{len(media.read_bytes())}"
+    assert put_calls[1][2]["headers"]["Content-Range"] == f"bytes 262144-262153/{len(media.read_bytes())}"
+    assert progress == [(262144, len(media.read_bytes()))]
+
+
+def test_expired_resumable_session_requires_reconciliation(tmp_path: Path):
+    media = tmp_path / "sample.mp4"
+    media.write_bytes(b"video bytes")
+    client = FakeHttpClient([FakeResponse(404)])
+    candidate = SimpleNamespace(metadata_json={}, title="Approved title", description="")
+
+    with pytest.raises(YoutubeUploadOutcomeUnknown, match="session has expired"):
+        upload_video_resumable(
+            client=client,
+            access_token="test-access-token",
+            media_path=media,
+            candidate=candidate,
+            upload_url="https://www.googleapis.com/upload/session/expired",
+        )
+
+
+def test_new_upload_session_is_persisted_before_first_media_chunk(tmp_path: Path):
+    media = tmp_path / "sample.mp4"
+    media.write_bytes(b"video bytes")
+    client = FakeHttpClient(
+        [
+            FakeResponse(
+                200,
+                headers={"Location": "https://www.googleapis.com/upload/session/new"},
+            ),
+            FakeResponse(
+                201,
+                payload={"id": "new-session-video", "status": {"uploadStatus": "uploaded"}},
+            ),
+        ]
+    )
+    candidate = SimpleNamespace(metadata_json={}, title="Approved title", description="")
+    events = []
+
+    result = upload_video_resumable(
+        client=client,
+        access_token="test-access-token",
+        media_path=media,
+        candidate=candidate,
+        on_session_created=lambda url, total: events.append(("persist", url, total)),
+        chunk_size=256 * 1024,
+    )
+
+    assert result.video_id == "new-session-video"
+    assert events == [
+        ("persist", "https://www.googleapis.com/upload/session/new", len(media.read_bytes()))
+    ]
+    assert [call[0] for call in client.calls] == ["post", "put"]
