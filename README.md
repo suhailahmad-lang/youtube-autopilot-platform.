@@ -23,6 +23,24 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 
 This is the initial engineering foundation, not a deployed or fully operational service. No cloud resources have been provisioned, no credentials have been configured, and no videos are published by this repository yet. Build and deployment status will be documented as real capabilities are added.
 
+
+## Web application
+
+The responsive Next.js web workspace lives in `apps/web`. It includes sign-in/registration, channel portfolio, review inbox, approval-gated publishing queue, responsive mobile layout, and an installable-web-app manifest.
+
+Run it locally:
+
+```bash
+cd apps/web
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+Set `NEXT_PUBLIC_API_URL` to the deployed API origin. The web client currently uses the API's bearer-token authentication endpoints. Do not use a development API URL for a public deployment.
+
+The web build is checked by `.github/workflows/web.yml`. The manifest enables browser installation where supported. A signed Android APK is a separate release artifact: it requires the Capacitor Android wrapper, a production API URL, Android build verification, and release signing. No APK or production deployment is claimed by this repository until those steps have completed.
+
 ## Local API development
 
 1. Use Python 3.12 or newer.
