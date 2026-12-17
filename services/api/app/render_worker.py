@@ -20,6 +20,7 @@ from app.config import get_settings
 from app.db.models import AuditEvent, ProductionJobRecord
 from app.workflows.narration_generation import generate_narration_audio
 from app.workflows.visual_generation import generate_scene_image
+from app.media_storage import put_file
 
 logger = logging.getLogger("youtube_autopilot.render_worker")
 
@@ -331,6 +332,9 @@ def process_one_job() -> bool:
                     str(snapshot.get("video_format") or snapshot.get("format") or "short"),
                     narration_audio=narration_file, scene_images=scene_images,
                 )
+            output_size = output.stat().st_size
+            put_file(output, object_key, content_type="video/mp4")
+            output.unlink(missing_ok=True)
             with _session_factory() as db:
                 _set_owner_context(db, owner_id)
                 current = db.scalar(
@@ -353,7 +357,7 @@ def process_one_job() -> bool:
                     actor_id=f"render-worker:{os.getenv('WORKER_ID', 'local')}",
                     action="production_render.completed",
                     resource_type="production_job", resource_id=str(job_id),
-                    details_json={"output_bytes": output.stat().st_size, "format": "h264-mp4"},
+                    details_json={"output_bytes": output_size, "format": "h264-mp4"},
                 ))
                 db.commit()
             logger.info("Rendered production job %s", job_id)
