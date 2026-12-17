@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -67,6 +68,14 @@ def test_channel_automation_is_owner_scoped_and_never_approves_or_publishes(monk
             foreign = client.get(f"/channels/{foreign_id}/automation")
             assert foreign.status_code == 404
 
+            active_lease = datetime.now(timezone.utc) + timedelta(minutes=5)
+            with factory() as db:
+                schedule = db.scalar(select(ChannelAutomationSchedule).where(
+                    ChannelAutomationSchedule.channel_id == channel_id
+                ))
+                schedule.lease_expires_at = active_lease
+                db.commit()
+
             disabled = client.put(
                 f"/channels/{channel_id}/automation",
                 json={"enabled": False, "interval_days": 3},
@@ -77,6 +86,7 @@ def test_channel_automation_is_owner_scoped_and_never_approves_or_publishes(monk
             with factory() as db:
                 schedules = db.scalars(select(ChannelAutomationSchedule)).all()
                 actions = db.scalars(select(AuditEvent.action)).all()
+                assert schedules[0].lease_expires_at == active_lease
             assert len(schedules) == 1
             assert set(actions) == {"channel.automation.updated"}
     finally:
