@@ -16,11 +16,15 @@ from app.auth import CurrentUser
 from app.config import get_settings
 from app.db.models import AuditEvent, Channel
 from app.db.session import get_db_session
+from app.media_validation import validate_video_header, video_extension
 
 router = APIRouter(tags=["media assets"])
 
-from app.media_validation import validate_video_header
 
+class MediaUploadResponse(BaseModel):
+    media_object_key: str
+    content_type: str
+    size_bytes: int
 
 
 @router.post(
