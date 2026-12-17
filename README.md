@@ -168,6 +168,6 @@ The channel calendar preview is available at `GET /channels/{channel_id}/calenda
 - `PATCH /channels/{channel_id}/calendar/events/{event_id}` — edit its title, pillar, format, timezone, or scheduled time.
 - `DELETE /channels/{channel_id}/calendar/events/{event_id}` — cancel the editorial event (soft cancellation).
 
-Apply `services/api/migrations/0015_calendar_events.sql` after migration 0014. The table uses forced PostgreSQL row-level security, owner policies, a partial unique index preventing two active events on the same channel/time, and an audit trail for create/update/cancel operations. Time values must include an offset consistent with the selected IANA timezone. Cancelled slots may be reused.
+Apply `services/api/migrations/0015_calendar_events.sql` after migration 0014, followed by `services/api/migrations/0016_calendar_publish_link.sql`. The table uses forced PostgreSQL row-level security, owner policies, a partial unique index preventing two active events on the same channel/time, and an audit trail for create/update/cancel operations. Time values must include an offset consistent with the selected IANA timezone. Cancelled slots may be reused.
 
 **Important:** editorial calendar events are planning records only. They do not create publish jobs, authorize a YouTube upload, or bypass the final video approval gate. A separate approved release candidate and its approval record are still required before publishing.
