@@ -55,7 +55,7 @@ def _run(command: list[str]) -> None:
         raise RuntimeError(f"FFmpeg command failed: {detail}")
 
 
-def render_storyboard(snapshot: dict, destination: Path, video_format: str = "short", narration_audio: Path | None = None) -> None:
+def render_storyboard(snapshot: dict, destination: Path, video_format: str = "short", narration_audio: Path | None = None, scene_images: list[Path] | None = None) -> None:
     """Render script cards into a valid H.264 MP4; no external media is fabricated."""
     ffmpeg = shutil.which("ffmpeg")
     ffprobe = shutil.which("ffprobe")
@@ -78,6 +78,8 @@ def render_storyboard(snapshot: dict, destination: Path, video_format: str = "sh
         work = Path(temp_dir)
         concat_file = work / "concat.txt"
         segment_paths: list[Path] = []
+        scene_images = scene_images or []
+        scene_offset = len(cards) - len(scenes)
         for index, (heading, body) in enumerate(cards):
             heading_file = work / f"heading-{index}.txt"
             body_file = work / f"body-{index}.txt"
@@ -86,6 +88,8 @@ def render_storyboard(snapshot: dict, destination: Path, video_format: str = "sh
             output = work / f"segment-{index:03d}.mp4"
             # Text is supplied through files (not interpolated into the filter graph).
             filter_graph = (
+                f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},"
                 f"drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
                 f"textfile='{heading_file}':expansion=none:fontcolor=white:fontsize=48:"
                 f"x=(w-text_w)/2:y=h*0.20,"
@@ -93,12 +97,17 @@ def render_storyboard(snapshot: dict, destination: Path, video_format: str = "sh
                 f"textfile='{body_file}':expansion=none:fontcolor=white:fontsize=42:"
                 f"line_spacing=18:x=(w-text_w)/2:y=(h-text_h)/2"
             )
-            _run([
-                ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-                "-f", "lavfi", "-i", f"color=c=#172033:s={width}x{height}:d=5:r=30",
-                "-vf", filter_graph, "-an", "-c:v", "libx264", "-preset", "veryfast",
-                "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output),
+            command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+            image_index = index - scene_offset
+            if 0 <= image_index < len(scene_images):
+                command.extend(["-loop", "1", "-framerate", "30", "-i", str(scene_images[image_index])])
+            else:
+                command.extend(["-f", "lavfi", "-i", f"color=c=#172033:s={width}x{height}:d=5:r=30"])
+            command.extend([
+                "-t", "5", "-vf", filter_graph, "-an", "-c:v", "libx264",
+                "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output),
             ])
+            _run(command)
             segment_paths.append(output)
 
         concat_file.write_text(
