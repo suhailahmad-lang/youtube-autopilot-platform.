@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
-from app.db.models import AuditEvent, Channel, ChannelProfile
+from app.db.models import AuditEvent, Channel, ChannelProfile, ContentPlanRecord
 
 
 def test_channel_strategy_profile_is_owner_scoped(monkeypatch) -> None:
@@ -29,6 +29,7 @@ def test_channel_strategy_profile_is_owner_scoped(monkeypatch) -> None:
     )
     Channel.__table__.create(engine)
     ChannelProfile.__table__.create(engine)
+    ContentPlanRecord.__table__.create(engine)
     AuditEvent.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
     owner_id = uuid4()
@@ -76,6 +77,10 @@ def test_channel_strategy_profile_is_owner_scoped(monkeypatch) -> None:
             assert briefs[0]["format"] == "short"
             assert briefs[1]["format"] == "long_form"
             assert all(brief["research_checks"] for brief in briefs)
+
+            persisted_plan = client.get(f"/channels/{channel_id}/content-plan")
+            assert persisted_plan.status_code == 200
+            assert persisted_plan.json() == briefs
 
             invalid_count = client.post(f"/channels/{channel_id}/content-plan?count=22")
             assert invalid_count.status_code == 422
