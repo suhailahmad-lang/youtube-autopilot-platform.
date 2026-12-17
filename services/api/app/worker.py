@@ -40,6 +40,7 @@ from app.youtube_credentials import (
     decrypt_youtube_upload_session,
     encrypt_youtube_upload_session,
 )
+from app.media_storage import download_file, storage_backend
 from app.youtube_upload import (
     YoutubeReauthorizationRequired,
     YoutubeUploadError,
@@ -59,7 +60,28 @@ def _session_factory():
 
 
 def resolve_media_path(storage_root: str | Path, object_key: str) -> Path:
-    """Resolve an object key beneath the configured media root; reject traversal/symlinks."""
+    """Resolve local media or securely materialize an S3 object for resumable upload."""
+    if storage_backend() == "s3":
+        if not object_key or object_key.startswith("/") or "\\" in object_key or any(
+            part in {"", ".", ".."} for part in object_key.split("/")
+        ):
+            raise ValueError("Media object key contains an unsafe path segment")
+        root = Path(storage_root).resolve()
+        cache = root / ".s3-upload-cache"
+        cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            cache.chmod(0o700)
+        except OSError:
+            pass
+        suffix = Path(object_key).suffix[:12]
+        cached = cache / f"{hashlib.sha256(object_key.encode()).hexdigest()}{suffix}"
+        if not cached.is_file():
+            download_file(object_key, cached)
+            try:
+                cached.chmod(0o600)
+            except OSError:
+                pass
+        return cached
     root = Path(storage_root).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("Configured media storage root is not a directory")
