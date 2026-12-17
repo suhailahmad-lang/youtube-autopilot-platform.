@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,6 +12,7 @@ from app.auth import CurrentUser
 from app.db.models import AuditEvent, Channel, ChannelProfile
 from app.db.session import get_db_session
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
+from app.workflows.script_generation import ScriptGenerationError, generate_video_script
 
 router = APIRouter(prefix="/channels", tags=["channel strategy"])
 
@@ -177,3 +179,63 @@ def create_channel_content_plan(
         )
         for brief in briefs
     ]
+
+
+
+class GeneratedScriptResponse(BaseModel):
+    title: str
+    description: str
+    opening_hook: str
+    narration: str
+    scenes: list[dict]
+    tags: list[str]
+    fact_check_items: list[str]
+
+
+@router.post("/{channel_id}/generate-script", response_model=GeneratedScriptResponse)
+def generate_channel_script(
+    channel_id: UUID,
+    brief: ContentBriefResponse,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> GeneratedScriptResponse:
+    """Generate a script draft from a channel brief; approval and publishing remain separate."""
+    _channel_or_404(db, channel_id, user.id)
+    profile = db.get(ChannelProfile, channel_id)
+    if profile is None:
+        raise HTTPException(status_code=409, detail="Configure this channel's strategy first")
+
+    settings = get_settings()
+    if not (
+        settings.ai_provider_base_url
+        and settings.ai_provider_api_key
+        and settings.ai_provider_model
+    ):
+        raise HTTPException(
+            status_code=503,
+            detail="AI script provider is not configured on the server",
+        )
+
+    strategy = {
+        "niche": profile.niche,
+        "target_audience": profile.target_audience,
+        "primary_language": profile.primary_language,
+        "content_pillars": profile.content_pillars or [],
+        "brand_voice": profile.brand_voice,
+    }
+    try:
+        with httpx.Client() as client:
+            script = generate_video_script(
+                client=client,
+                base_url=settings.ai_provider_base_url,
+                api_key=settings.ai_provider_api_key.get_secret_value(),
+                model=settings.ai_provider_model,
+                brief=brief.model_dump(),
+                strategy=strategy,
+            )
+    except ScriptGenerationError:
+        raise HTTPException(
+            status_code=502,
+            detail="AI provider did not return a valid script; no draft was saved",
+        ) from None
+    return GeneratedScriptResponse(**script)
