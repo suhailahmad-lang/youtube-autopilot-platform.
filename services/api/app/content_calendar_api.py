@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
-from app.db.models import CalendarEventRecord, Channel, ChannelProfile, ContentPlanRecord
+from app.db.models import AuditEvent, CalendarEventRecord, Channel, ChannelProfile, ContentPlanRecord
 from app.db.session import get_db_session, set_owner_context
 from app.workflows.content_calendar import build_calendar_slots
 from app.workflows.content_planning import ChannelStrategy, ContentBrief, build_content_briefs
@@ -154,6 +154,13 @@ class CalendarEventResponse(BaseModel):
 def _validate_event_fields(scheduled_at: datetime | None, timezone_name: str | None, video_format: str | None) -> None:
     if scheduled_at is not None and scheduled_at.tzinfo is None:
         raise HTTPException(status_code=422, detail="scheduled_at must include a timezone offset")
+    if scheduled_at is not None and timezone_name is not None:
+        try:
+            expected_offset = scheduled_at.astimezone(ZoneInfo(timezone_name)).utcoffset()
+        except (KeyError, ValueError):
+            expected_offset = None
+        if expected_offset != scheduled_at.utcoffset():
+            raise HTTPException(status_code=422, detail="scheduled_at offset does not match the selected timezone")
     if timezone_name is not None:
         try:
             ZoneInfo(timezone_name)
@@ -213,6 +220,16 @@ def create_calendar_event(
         raise HTTPException(status_code=422, detail="working_title cannot be empty")
     db.add(event)
     try:
+        db.flush()
+        db.add(AuditEvent(
+            owner_id=user.id,
+            channel_id=channel_id,
+            actor_id=str(user.id),
+            action="calendar_event.created",
+            resource_type="calendar_event",
+            resource_id=str(event.id),
+            details_json={"scheduled_at": event.scheduled_at.isoformat(), "format": event.format},
+        ))
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -251,6 +268,16 @@ def update_calendar_event(
     for key, value in changes.items():
         setattr(event, key, value)
     try:
+        db.flush()
+        db.add(AuditEvent(
+            owner_id=user.id,
+            channel_id=channel_id,
+            actor_id=str(user.id),
+            action="calendar_event.updated",
+            resource_type="calendar_event",
+            resource_id=str(event.id),
+            details_json={"changed_fields": sorted(changes)},
+        ))
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -276,6 +303,15 @@ def cancel_calendar_event(
     if event is None:
         raise HTTPException(status_code=404, detail="Calendar event not found")
     event.status = "cancelled"
+    db.add(AuditEvent(
+        owner_id=user.id,
+        channel_id=channel_id,
+        actor_id=str(user.id),
+        action="calendar_event.cancelled",
+        resource_type="calendar_event",
+        resource_id=str(event.id),
+        details_json={},
+    ))
     db.commit()
     db.refresh(event)
     return event
