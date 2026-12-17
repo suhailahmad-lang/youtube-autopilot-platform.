@@ -149,6 +149,32 @@ class ScriptDraftRecord(Base, TimestampMixin):
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+
+class ProductionJobRecord(Base, TimestampMixin):
+    """Durable hand-off from an approved script to the video-production pipeline."""
+    __tablename__ = "production_jobs"
+    __table_args__ = (
+        UniqueConstraint("script_draft_id", name="uq_production_jobs_script_draft"),
+        Index("ix_production_jobs_owner_status", "owner_id", "status"),
+        Index("ix_production_jobs_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("channels.id", ondelete="CASCADE"), nullable=False
+    )
+    script_draft_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("script_drafts.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="queued")
+    script_snapshot_json: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), nullable=False
+    )
+    output_media_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class ReleaseApprovalRecord(Base):
     __tablename__ = "release_approvals"
     __table_args__ = (Index("ix_approvals_candidate", "candidate_id", "created_at"),)
