@@ -6,6 +6,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    func,
     Index,
     Integer,
     String,
@@ -91,7 +92,9 @@ class ReleaseApprovalRecord(Base):
     reviewer_owner_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     decision: Mapped[str] = mapped_column(String(24), nullable=False)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
     candidate: Mapped[VideoCandidateRecord] = relationship(back_populates="approvals")
 
