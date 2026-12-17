@@ -15,6 +15,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [x] Render-job recovery for work left in the rendering state for more than three hours.
 - [x] Responsive web dashboard, PWA manifest, Capacitor Android wrapper, and Docker Compose deployment skeleton.
 - [x] Owner-scoped YouTube Analytics sync and daily snapshots for views, watch time, average view duration, subscribers, likes, comments, and shares.
+- [x] Owner-scoped weekly analytics comparisons and directional content-performance recommendations.
 - [x] On-demand, owner-scoped YouTube topic research with source-linked recent video evidence, view-velocity ranking, and engagement signals.
 - [x] CI checks for API lint/tests, web production build, Compose configuration, and database bootstrap shell syntax.
 
@@ -35,7 +36,7 @@ This checklist separates repository implementation from live infrastructure and 
 ## Product capabilities still to build or verify
 
 - [ ] Scheduled topic research, multi-query competitor analysis, deeper source verification, and policy-aware factual checks. On-demand YouTube public-video research is implemented; it requires a configured YouTube Data API key.
-- [ ] Dashboard visualization and evidence-based content-performance feedback loops for the ingested YouTube Analytics snapshots.
+- [ ] Deeper per-video and per-topic attribution for content-performance feedback. Weekly channel-level comparisons and directional recommendations are implemented.
 - [ ] Scheduling and calendar automation across channels, with timezone-aware publishing windows.
 - [ ] Production-grade object storage, backup/restore drills, retention policies, and media lifecycle management.
 - [ ] Email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and managed secret/key rotation.
