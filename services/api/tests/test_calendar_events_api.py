@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
-from app.db.models import CalendarEventRecord, Channel
+from app.db.models import AuditEvent, CalendarEventRecord, Channel
 
 
 def test_calendar_event_crud_is_owner_scoped_and_never_creates_publish_jobs(monkeypatch):
@@ -22,6 +22,7 @@ def test_calendar_event_crud_is_owner_scoped_and_never_creates_publish_jobs(monk
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Channel.__table__.create(engine)
     CalendarEventRecord.__table__.create(engine)
+    AuditEvent.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
     owner_id, other_owner_id = uuid4(), uuid4()
     channel_id, other_channel_id = uuid4(), uuid4()
@@ -73,6 +74,11 @@ def test_calendar_event_crud_is_owner_scoped_and_never_creates_publish_jobs(monk
                 json={**payload, "scheduled_at": "2026-12-20T17:00:00"},
             )
             assert naive.status_code == 422
+            mismatched_timezone = client.post(
+                f"/channels/{channel_id}/calendar/events",
+                json={**payload, "scheduled_at": "2026-12-20T17:00:00+00:00"},
+            )
+            assert mismatched_timezone.status_code == 422
 
             private = client.get(f"/channels/{other_channel_id}/calendar/events")
             assert private.status_code == 404
@@ -90,7 +96,13 @@ def test_calendar_event_crud_is_owner_scoped_and_never_creates_publish_jobs(monk
             assert reused.status_code == 201
             assert reused.json()["status"] == "planned"
 
-            # These endpoints only mutate calendar_events; publishing is approval-gated elsewhere.
+            with factory() as session:
+                actions = session.query(AuditEvent.action).order_by(AuditEvent.created_at).all()
+            assert {item[0] for item in actions} >= {
+                "calendar_event.created", "calendar_event.updated", "calendar_event.cancelled"
+            }
+
+            # Calendar events never create publishing jobs; publishing is approval-gated elsewhere.
     finally:
         main.app.dependency_overrides.clear()
         engine.dispose()
