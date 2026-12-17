@@ -157,7 +157,6 @@ async def upload_channel_media(
         raise HTTPException(status_code=500, detail="Media storage path is not safe") from None
 
     object_name = f"{uuid4().hex}{extension}"
-    destination = resolved_dir / object_name
     temporary_path: Path | None = None
     total = 0
     header = b""
