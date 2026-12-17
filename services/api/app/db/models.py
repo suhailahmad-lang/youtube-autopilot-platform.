@@ -187,5 +187,7 @@ class PublishJobRecord(Base, TimestampMixin):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    locked_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     youtube_video_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
