@@ -7,7 +7,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [x] FastAPI authentication, owner-scoped channels, and channel strategy profiles.
 - [x] Content planning, AI-assisted script drafts, persistent script review, and audit events.
 - [x] Explicit script and final-video approval gates; final-video approval hashes the rendered MP4, creates an exact-snapshot approved candidate and release-approval record, then atomically queues a private-by-default YouTube publish job. The publishing worker rechecks both the approved snapshot and media-byte digest before upload.
-- [x] Authenticated media ingestion with size limits, media validation, SHA-256 integrity checks, and private-volume storage.
+- [x] Authenticated media ingestion with size limits, media validation, SHA-256 integrity checks, and private storage through either a shared filesystem or S3-compatible object storage; signed previews, generated thumbnails, rendered outputs, and publishing-worker reads use the selected backend.
 - [x] Signed, owner-bound video and thumbnail preview links with short expiry.
 - [x] SEO metadata and thumbnail creative briefs, provider-backed landscape thumbnail generation, and dashboard preview.
 - [x] PostgreSQL publishing queue, atomic claims, worker leases, bounded retry handling, and separate API/worker database roles.
@@ -24,7 +24,7 @@ This checklist separates repository implementation from live infrastructure and 
 
 ## Required before a real deployment
 
-- [ ] Provision server infrastructure, DNS, TLS reverse proxy, persistent storage, PostgreSQL backups, monitoring, and alerting.
+- [ ] Provision server infrastructure, DNS, TLS reverse proxy, persistent PostgreSQL storage, monitoring, and alerting; configure and verify either persistent filesystem media or a private S3-compatible bucket.
 - [ ] Set unique production secrets and provider credentials outside Git.
 - [ ] Register the exact Google OAuth redirect URI and configure YouTube Data API access.
 - [ ] Apply database migrations 0001–0021 to a real PostgreSQL database as its administrator.
@@ -41,7 +41,8 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Scheduled topic research, multi-query competitor analysis, deeper source verification, and policy-aware factual checks. On-demand YouTube public-video research is implemented; it requires a configured YouTube Data API key.
 - [ ] Deeper per-video and per-topic attribution for content-performance feedback. Weekly channel-level comparisons and directional recommendations are implemented.
 - [ ] Automated recurring cross-channel scheduler orchestration and production worker deployment. Explicit approval-to-calendar-to-timed-publish-job integration is implemented; the live worker and real YouTube timing behavior still require deployment verification.
-- [ ] Production-grade object storage, backup/restore drills, retention policies, and media lifecycle management.
+- [x] S3-compatible object-storage adapter for private uploads, thumbnail/render writes, signed preview streaming, and publishing-worker materialization; deployment can use IAM roles or explicit credentials.
+- [ ] Provision and verify the production bucket, least-privilege IAM policy, versioning/lifecycle/retention, off-site replication, and bucket backup/restore drills. The local backup script does not snapshot remote S3 buckets.
 - [ ] Email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and managed secret/key rotation.
 - [x] Detect ambiguous YouTube upload outcomes (lost response, timeout, or server error) and pause automatic retries in `reconciliation_required` to prevent duplicate uploads.
 - [x] Owner-scoped manual reconciliation endpoint and dashboard controls: verify an existing YouTube video ID to mark the job published, or explicitly confirm absence before re-queueing; both decisions are audited and duplicate reconciliation is rejected.
