@@ -545,6 +545,10 @@ def reconcile_publish_job(
         job.state = PublishJobState.SUCCEEDED
         job.youtube_video_id = payload.youtube_video_id
         job.last_error = None
+        job.upload_session_ciphertext = None
+        job.upload_session_key_version = None
+        job.upload_offset = 0
+        job.upload_total_bytes = None
         candidate = db.scalar(
             select(VideoCandidateRecord)
             .where(
