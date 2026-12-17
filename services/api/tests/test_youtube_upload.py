@@ -142,3 +142,74 @@ def test_refresh_token_invalid_grant_requires_reauthorization(monkeypatch):
             client_secret="secret",
             refresh_token="revoked",
         )
+
+
+def test_resumable_upload_retries_when_google_acknowledges_no_bytes(tmp_path: Path):
+    media = tmp_path / "sample.mp4"
+    media.write_bytes(b"video bytes")
+    client = FakeHttpClient(
+        [
+            FakeResponse(200, headers={"Location": "https://www.googleapis.com/upload/session/empty-range"}),
+            FakeResponse(308),
+            FakeResponse(201, payload={"id": "video-retried", "status": {"uploadStatus": "uploaded"}}),
+        ]
+    )
+    candidate = SimpleNamespace(metadata_json={}, title="Approved title", description="")
+
+    result = upload_video_resumable(
+        client=client,
+        access_token="test-access-token",
+        media_path=media,
+        candidate=candidate,
+        chunk_size=256 * 1024,
+    )
+
+    assert result.video_id == "video-retried"
+    put_calls = [call for call in client.calls if call[0] == "put"]
+    assert len(put_calls) == 2
+    assert put_calls[0][2]["headers"]["Content-Range"] == put_calls[1][2]["headers"]["Content-Range"]
+
+
+def test_resumable_upload_stops_after_repeated_no_progress(tmp_path: Path):
+    media = tmp_path / "sample.mp4"
+    media.write_bytes(b"video bytes")
+    client = FakeHttpClient(
+        [
+            FakeResponse(200, headers={"Location": "https://www.googleapis.com/upload/session/stalled"}),
+            FakeResponse(308),
+            FakeResponse(308),
+            FakeResponse(308),
+            FakeResponse(308),
+        ]
+    )
+    candidate = SimpleNamespace(metadata_json={}, title="Approved title", description="")
+
+    with pytest.raises(YoutubeUploadError, match="made no progress"):
+        upload_video_resumable(
+            client=client,
+            access_token="test-access-token",
+            media_path=media,
+            candidate=candidate,
+            chunk_size=256 * 1024,
+        )
+
+
+def test_resumable_upload_rejects_malformed_acknowledgement(tmp_path: Path):
+    media = tmp_path / "sample.mp4"
+    media.write_bytes(b"video bytes")
+    client = FakeHttpClient(
+        [
+            FakeResponse(200, headers={"Location": "https://www.googleapis.com/upload/session/bad-range"}),
+            FakeResponse(308, headers={"Range": "bytes=0-not-a-number"}),
+        ]
+    )
+    candidate = SimpleNamespace(metadata_json={}, title="Approved title", description="")
+
+    with pytest.raises(YoutubeUploadError, match="invalid resumable-upload range"):
+        upload_video_resumable(
+            client=client,
+            access_token="test-access-token",
+            media_path=media,
+            candidate=candidate,
+            chunk_size=256 * 1024,
+        )
