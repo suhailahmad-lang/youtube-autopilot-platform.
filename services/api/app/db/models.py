@@ -137,8 +137,8 @@ class CalendarEventRecord(Base, TimestampMixin):
             "channel_id",
             "scheduled_at",
             unique=True,
-            postgresql_where=text("status = 'planned'"),
-            sqlite_where=text("status = 'planned'"),
+            postgresql_where=text("status IN ('planned', 'scheduled')"),
+            sqlite_where=text("status IN ('planned', 'scheduled')"),
         ),
         Index("ix_calendar_events_owner_schedule", "owner_id", "scheduled_at"),
         Index("ix_calendar_events_channel_schedule", "channel_id", "scheduled_at"),
@@ -155,6 +155,9 @@ class CalendarEventRecord(Base, TimestampMixin):
     pillar: Mapped[str] = mapped_column(String(120), nullable=False, default="General")
     format: Mapped[str] = mapped_column(String(24), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="planned")
+    publish_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("publish_jobs.id", ondelete="SET NULL"), nullable=True, unique=True
+    )
 
 
 class ScriptDraftRecord(Base, TimestampMixin):
