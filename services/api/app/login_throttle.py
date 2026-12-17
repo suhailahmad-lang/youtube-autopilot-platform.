@@ -5,9 +5,7 @@ addresses are never stored in the throttle table.
 """
 import hashlib
 import hmac
-from datetime import datetime, timezone
-
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import case, delete, func, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -30,7 +28,7 @@ def consume_login_attempt(session: Session, email: str) -> int:
     now = func.now()
     if dialect == "postgresql":
         insert = pg_insert(LoginAttemptBucket)
-        cutoff = func.now() - __import__("sqlalchemy").text("INTERVAL '15 minutes'")
+        cutoff = func.now() - text("INTERVAL '15 minutes'")
     elif dialect == "sqlite":
         insert = sqlite_insert(LoginAttemptBucket)
         cutoff = func.datetime("now", "-15 minutes")
@@ -60,7 +58,7 @@ def consume_login_attempt(session: Session, email: str) -> int:
     if dialect == "postgresql":
         session.execute(
             delete(LoginAttemptBucket).where(
-                table.c.window_started_at < func.now() - __import__("sqlalchemy").text("INTERVAL '1 day'")
+                table.c.window_started_at < func.now() - text("INTERVAL '1 day'")
             )
         )
     else:
