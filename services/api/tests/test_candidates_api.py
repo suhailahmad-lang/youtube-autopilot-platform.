@@ -263,6 +263,15 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
                 uncertain_job.attempt_count = 2
                 session.commit()
 
+            missing_video_id = client.post(
+                f"/publish-jobs/{publish_job_id}/reconcile",
+                json={
+                    "decision": "confirmed_uploaded",
+                    "note": "The video was verified but no ID was supplied.",
+                },
+            )
+            assert missing_video_id.status_code == 422
+
             confirmed = client.post(
                 f"/publish-jobs/{publish_job_id}/reconcile",
                 json={
@@ -297,15 +306,6 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
                 },
             )
             assert duplicate_reconciliation.status_code == 409
-
-            invalid_uploaded = client.post(
-                f"/publish-jobs/{publish_job_id}/reconcile",
-                json={
-                    "decision": "confirmed_uploaded",
-                    "note": "Missing YouTube ID.",
-                },
-            )
-            assert invalid_uploaded.status_code == 422
 
     finally:
         main.app.dependency_overrides.clear()
