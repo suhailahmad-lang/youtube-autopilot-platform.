@@ -1,8 +1,8 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from app.db.models import (
@@ -79,8 +79,11 @@ def load_approved_publish_context(
     db: Session, *, claimed_job: ClaimedPublishJob, worker_id: str
 ) -> ApprovedPublishContext:
     """Re-check tenant, lease, channel, and exact approval before any upload."""
+    now = datetime.now(timezone.utc)
     if claimed_job.locked_by != worker_id:
         raise PublishJobNotReadyError("Publish job is leased to a different worker")
+    if claimed_job.lease_expires_at <= now:
+        raise PublishJobNotReadyError("Publish job lease has expired")
 
     _set_owner_context(db, claimed_job.owner_id)
     job = db.scalar(
@@ -89,6 +92,7 @@ def load_approved_publish_context(
             PublishJobRecord.owner_id == claimed_job.owner_id,
             PublishJobRecord.state == PublishJobState.PROCESSING,
             PublishJobRecord.locked_by == worker_id,
+            PublishJobRecord.lease_expires_at > now,
         )
     )
     if job is None:
@@ -140,3 +144,31 @@ def load_approved_publish_context(
         channel=channel,
         approval=approval,
     )
+
+
+def renew_publish_job_lease(
+    db: Session,
+    *,
+    job_id: UUID,
+    owner_id: UUID,
+    worker_id: str,
+    lease_seconds: int = 300,
+) -> bool:
+    """Extend an active worker lease without allowing a stale worker to revive it."""
+    if lease_seconds < 30 or lease_seconds > 1800:
+        raise ValueError("lease duration must be between 30 and 1800 seconds")
+    now = datetime.now(timezone.utc)
+    _set_owner_context(db, owner_id)
+    result = db.execute(
+        update(PublishJobRecord)
+        .where(
+            PublishJobRecord.id == job_id,
+            PublishJobRecord.owner_id == owner_id,
+            PublishJobRecord.state == PublishJobState.PROCESSING,
+            PublishJobRecord.locked_by == worker_id,
+            PublishJobRecord.lease_expires_at > now,
+        )
+        .values(lease_expires_at=now + timedelta(seconds=lease_seconds))
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount == 1
