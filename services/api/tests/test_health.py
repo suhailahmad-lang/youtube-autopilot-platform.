@@ -1,3 +1,5 @@
+import importlib
+
 from fastapi.testclient import TestClient
 
 
@@ -12,6 +14,7 @@ def _client(monkeypatch):
 
     get_settings.cache_clear()
     import app.main as main
+    main = importlib.reload(main)
 
     return main, TestClient(main.app)
 
