@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.config import get_settings
 from app.db.models import (
     AuditEvent,
+    CalendarEventRecord,
     CandidateState,
     Channel,
     PublishJobRecord,
@@ -39,6 +41,7 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
     VideoCandidateRecord.__table__.create(engine)
     ReleaseApprovalRecord.__table__.create(engine)
     PublishJobRecord.__table__.create(engine)
+    CalendarEventRecord.__table__.create(engine)
     AuditEvent.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
     owner_id = uuid4()
@@ -119,9 +122,29 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
                 f"/candidates/{revised_candidate['id']}/submit"
             )
             assert submitted_revision.status_code == 200
+            scheduled_at = datetime.now(timezone.utc) + timedelta(days=2)
+            with factory() as session:
+                calendar_event = CalendarEventRecord(
+                    owner_id=owner_id,
+                    channel_id=channel_id,
+                    scheduled_at=scheduled_at,
+                    timezone="UTC",
+                    working_title="Approved video slot",
+                    pillar="Science",
+                    format="short",
+                    status="planned",
+                )
+                session.add(calendar_event)
+                session.commit()
+                calendar_event_id = calendar_event.id
+
             reviewed = client.post(
                 f"/candidates/{revised_candidate['id']}/review",
-                json={"decision": "approved", "note": "Reviewed and approved"},
+                json={
+                    "decision": "approved",
+                    "note": "Reviewed and approved",
+                    "calendar_event_id": str(calendar_event_id),
+                },
             )
             assert reviewed.status_code == 200
             assert reviewed.json()["state"] == CandidateState.APPROVED.value
@@ -145,6 +168,11 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
                 assert str(publish_job.candidate_id) == revised_candidate["id"]
                 assert publish_job.candidate_version == revised_candidate["version"]
                 assert publish_job.content_sha256 == revised_candidate["content_sha256"]
+            assert publish_job.scheduled_at.replace(tzinfo=timezone.utc) == scheduled_at
+            linked_event = session.get(CalendarEventRecord, calendar_event_id)
+            assert linked_event is not None
+            assert linked_event.status == "scheduled"
+            assert str(linked_event.publish_job_id) == str(publish_job.id)
                 assert approval is not None
                 assert approval.candidate_version == revised_candidate["version"]
                 assert approval.content_sha256 == revised_candidate["content_sha256"]
