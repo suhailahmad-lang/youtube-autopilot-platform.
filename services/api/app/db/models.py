@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    BigInteger,
     String,
     Text,
     UniqueConstraint,
@@ -310,6 +311,10 @@ class PublishJobRecord(Base, TimestampMixin):
     locked_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     youtube_video_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    upload_session_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    upload_session_key_version: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    upload_offset: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    upload_total_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
