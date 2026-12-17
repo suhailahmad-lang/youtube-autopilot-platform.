@@ -84,6 +84,9 @@ services:
       TTS_PROVIDER_API_KEY: ${TTS_PROVIDER_API_KEY:-}
       TTS_PROVIDER_MODEL: ${TTS_PROVIDER_MODEL:-}
       TTS_PROVIDER_VOICE: ${TTS_PROVIDER_VOICE:-}
+      VISUAL_PROVIDER_BASE_URL: ${VISUAL_PROVIDER_BASE_URL:-}
+      VISUAL_PROVIDER_API_KEY: ${VISUAL_PROVIDER_API_KEY:-}
+      VISUAL_PROVIDER_MODEL: ${VISUAL_PROVIDER_MODEL:-}
     volumes:
       - media_data:/var/lib/youtube-autopilot/media
     depends_on:
