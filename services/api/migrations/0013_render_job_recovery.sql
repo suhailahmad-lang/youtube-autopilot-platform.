@@ -1,3 +1,8 @@
+-- Keep the queue scan bounded as production job history grows.
+CREATE INDEX IF NOT EXISTS ix_production_jobs_render_claim
+  ON production_jobs (updated_at, created_at)
+  WHERE status IN ('queued', 'rendering');
+
 -- Recover render jobs abandoned by a worker crash or host restart.
 -- Active renders are expected to finish within this three-hour safety window.
 -- The worker claim remains atomic and uses SKIP LOCKED for concurrent workers.
