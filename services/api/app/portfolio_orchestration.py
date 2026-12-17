@@ -124,3 +124,164 @@ def create_portfolio_content_plans(
         total_briefs=total_briefs,
         plans=plans,
     )
+
+
+class PortfolioScriptDraftItem(BaseModel):
+    channel_id: UUID
+    channel_name: str
+    draft_id: UUID
+    status: str
+    title: str
+
+
+class PortfolioScriptDraftFailure(BaseModel):
+    channel_id: UUID
+    channel_name: str
+    reason: str
+
+
+class PortfolioScriptDraftResponse(BaseModel):
+    planned_channels: int
+    created_drafts: int
+    skipped_channels: list[dict]
+    failures: list[PortfolioScriptDraftFailure]
+    drafts: list[PortfolioScriptDraftItem]
+
+
+@router.post("/script-drafts", response_model=PortfolioScriptDraftResponse)
+def create_portfolio_script_drafts(
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+    count: int = Query(default=1, ge=1, le=7),
+) -> PortfolioScriptDraftResponse:
+    """Generate one review-only script draft per configured channel.
+
+    Provider failures are isolated per channel. Successful drafts and their
+    editorial plans are committed together; no script is approved or published.
+    """
+    from app.config import get_settings
+    from app.db.models import ScriptDraftRecord
+    from app.workflows.script_generation import ScriptGenerationError, generate_video_script
+    import httpx
+
+    settings = get_settings()
+    if not (settings.ai_provider_base_url and settings.ai_provider_api_key and settings.ai_provider_model):
+        raise HTTPException(status_code=503, detail="AI script provider is not configured on the server")
+
+    rows = db.execute(
+        select(Channel, ChannelProfile)
+        .outerjoin(ChannelProfile, ChannelProfile.channel_id == Channel.id)
+        .where(Channel.owner_id == user.id)
+        .order_by(Channel.created_at, Channel.id)
+    ).all()
+    if not rows:
+        raise HTTPException(status_code=404, detail="No channels are connected to this account")
+
+    configured = [(channel, profile) for channel, profile in rows if profile is not None]
+    skipped = [
+        {"channel_id": str(channel.id), "channel_name": channel.display_name,
+         "reason": "Channel strategy is not configured"}
+        for channel, profile in rows if profile is None
+    ]
+    if not configured:
+        raise HTTPException(status_code=409, detail="Configure a niche and channel strategy for at least one channel first")
+
+    drafts: list[PortfolioScriptDraftItem] = []
+    failures: list[PortfolioScriptDraftFailure] = []
+    try:
+        with httpx.Client(timeout=100.0) as client:
+            for channel, profile in configured:
+                strategy_model = ChannelStrategy(
+                    niche=profile.niche,
+                    target_audience=profile.target_audience,
+                    primary_language=profile.primary_language,
+                    content_pillars=tuple(profile.content_pillars or []),
+                    brand_voice=profile.brand_voice,
+                    default_video_format=profile.default_video_format,
+                )
+                briefs = build_content_briefs(strategy_model, count=count)
+                brief = briefs[0]
+                brief_json = {
+                    "sequence": brief.sequence,
+                    "pillar": brief.pillar,
+                    "working_title": brief.working_title,
+                    "format": brief.format,
+                    "audience_promise": brief.audience_promise,
+                    "hook_direction": brief.hook_direction,
+                    "narrative_beats": list(brief.narrative_beats),
+                    "call_to_action": brief.call_to_action,
+                    "research_checks": list(brief.research_checks),
+                }
+                all_briefs = [
+                    {
+                        "sequence": item.sequence, "pillar": item.pillar,
+                        "working_title": item.working_title, "format": item.format,
+                        "audience_promise": item.audience_promise,
+                        "hook_direction": item.hook_direction,
+                        "narrative_beats": list(item.narrative_beats),
+                        "call_to_action": item.call_to_action,
+                        "research_checks": list(item.research_checks),
+                    }
+                    for item in briefs
+                ]
+                plan = ContentPlanRecord(owner_id=user.id, channel_id=channel.id, items_json=all_briefs)
+                db.add(plan)
+                db.flush()
+                db.add(AuditEvent(
+                    owner_id=user.id, channel_id=channel.id, actor_id=str(user.id),
+                    action="portfolio.content_plan.generated", resource_type="content_plan",
+                    resource_id=str(plan.id),
+                    details_json={"count": len(all_briefs), "source": "portfolio_script_drafts"},
+                ))
+                strategy = {
+                    "niche": profile.niche,
+                    "target_audience": profile.target_audience,
+                    "primary_language": profile.primary_language,
+                    "content_pillars": profile.content_pillars or [],
+                    "brand_voice": profile.brand_voice,
+                }
+                try:
+                    script = generate_video_script(
+                        client=client,
+                        base_url=settings.ai_provider_base_url,
+                        api_key=settings.ai_provider_api_key.get_secret_value(),
+                        model=settings.ai_provider_model,
+                        brief=brief_json,
+                        strategy=strategy,
+                    )
+                except (ScriptGenerationError, ValueError, httpx.HTTPError):
+                    failures.append(PortfolioScriptDraftFailure(
+                        channel_id=channel.id, channel_name=channel.display_name,
+                        reason="AI provider failed to generate a valid script",
+                    ))
+                    continue
+                script["video_format"] = brief.format
+                draft = ScriptDraftRecord(
+                    owner_id=user.id, channel_id=channel.id, status="pending_review",
+                    brief_json=brief_json, script_json=script,
+                )
+                db.add(draft)
+                db.flush()
+                db.add(AuditEvent(
+                    owner_id=user.id, channel_id=channel.id, actor_id=str(user.id),
+                    action="script_draft.generated", resource_type="script_draft",
+                    resource_id=str(draft.id),
+                    details_json={"status": "pending_review", "format": brief.format,
+                                  "source": "portfolio_orchestration"},
+                ))
+                drafts.append(PortfolioScriptDraftItem(
+                    channel_id=channel.id, channel_name=channel.display_name,
+                    draft_id=draft.id, status="pending_review", title=script["title"],
+                ))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return PortfolioScriptDraftResponse(
+        planned_channels=len(configured),
+        created_drafts=len(drafts),
+        skipped_channels=skipped,
+        failures=failures,
+        drafts=drafts,
+    )
