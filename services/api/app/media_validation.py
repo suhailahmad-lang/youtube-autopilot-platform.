@@ -18,3 +18,10 @@ def validate_video_header(content_type: str, header: bytes) -> str:
     if content_type == "video/webm" and not header.startswith(bytes.fromhex("1a45dfa3")):
         raise ValueError("Uploaded file does not have a valid WebM container header")
     return _VIDEO_TYPES[content_type]
+
+
+def video_extension(content_type: str) -> str:
+    try:
+        return _VIDEO_TYPES[content_type]
+    except KeyError:
+        raise ValueError("Unsupported video content type") from None
