@@ -33,7 +33,7 @@ echo "[4/6] Apply pending database migrations as administrator"
 compose --profile ops run --rm migrate
 
 echo "[5/6] Build and start application services"
-compose up -d --build api worker render-worker automation-worker web
+compose up -d --build api worker render-worker automation-worker web caddy
 
 echo "[6/6] Verify API, web, and worker containers"
 attempt=0
@@ -68,4 +68,5 @@ done
 
 compose ps
 echo "Deployment containers are running and API/web readiness checks passed."
-echo "Complete external TLS, DNS, backup, monitoring, and private YouTube upload verification separately."
+echo "Caddy automatic HTTPS is configured; verify DNS points to this host and certificate issuance succeeded."
+echo "Complete backups, monitoring, and private YouTube upload verification separately."
