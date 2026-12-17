@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     database_url: str
     cors_origins: str = "http://localhost:3000"
     google_oauth_client_id: str | None = None
+    youtube_data_api_key: SecretStr | None = None
     google_oauth_client_secret: SecretStr | None = None
     google_oauth_redirect_uri: str | None = None
     youtube_token_encryption_key: SecretStr | None = None
