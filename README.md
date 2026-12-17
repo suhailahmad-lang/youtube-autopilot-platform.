@@ -5,7 +5,7 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 ## Product boundary
 
 - Supports multiple independently configured channels and both Shorts and long-form production workflows.
-- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics. Strategy-based planning, AI script drafts, on-demand source-linked YouTube topic research, and analytics ingestion are implemented; scheduled research, performance feedback automation, and full production-grade visual editing remain in progress.
+- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics. Strategy-based planning, AI script drafts, on-demand source-linked YouTube topic research, analytics ingestion, and persisted owner-scoped editorial calendar events are implemented; automated recurring research, performance feedback automation, and full production-grade visual editing remain in progress.
 - **Public publishing is approval-gated.** A video cannot be uploaded or scheduled for public release until an authorized owner approves that exact release candidate.
 - Provider credentials and secrets are supplied at deployment time. Never commit them to this repository.
 - External AI, media, storage, and YouTube integrations are adapters; provider quotas, costs, and availability remain real operational constraints.
@@ -157,3 +157,17 @@ inbox. This creates a creative brief, not a rendered thumbnail image; image
 generation and thumbnail review remain a separate production step. SEO output
 is a draft and must be checked for accuracy before use. The configured
 `AI_PROVIDER_*` credentials are required.
+
+
+## Editorial calendar events
+
+The channel calendar preview is available at `GET /channels/{channel_id}/calendar?weeks=4`. Saved editorial events are managed independently through these owner-scoped endpoints:
+
+- `GET /channels/{channel_id}/calendar/events?limit=100&offset=0` — list saved events (paginated; maximum page size 500).
+- `POST /channels/{channel_id}/calendar/events` — create a planned editorial slot.
+- `PATCH /channels/{channel_id}/calendar/events/{event_id}` — edit its title, pillar, format, timezone, or scheduled time.
+- `DELETE /channels/{channel_id}/calendar/events/{event_id}` — cancel the editorial event (soft cancellation).
+
+Apply `services/api/migrations/0015_calendar_events.sql` after migration 0014. The table uses forced PostgreSQL row-level security, owner policies, a partial unique index preventing two active events on the same channel/time, and an audit trail for create/update/cancel operations. Time values must include an offset consistent with the selected IANA timezone. Cancelled slots may be reused.
+
+**Important:** editorial calendar events are planning records only. They do not create publish jobs, authorize a YouTube upload, or bypass the final video approval gate. A separate approved release candidate and its approval record are still required before publishing.
