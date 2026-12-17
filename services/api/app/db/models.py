@@ -61,6 +61,24 @@ class Channel(Base, TimestampMixin):
     candidates: Mapped[list["VideoCandidateRecord"]] = relationship(back_populates="channel")
 
 
+class ChannelProfile(Base, TimestampMixin):
+    __tablename__ = "channel_profiles"
+
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("channels.id", ondelete="CASCADE"), primary_key=True
+    )
+    niche: Mapped[str] = mapped_column(String(160), nullable=False)
+    target_audience: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    primary_language: Mapped[str] = mapped_column(String(64), nullable=False, default="English")
+    content_pillars: Mapped[list] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), nullable=False, default=list
+    )
+    brand_voice: Mapped[str] = mapped_column(String(120), nullable=False, default="Clear and engaging")
+    default_video_format: Mapped[str] = mapped_column(String(24), nullable=False, default="short")
+    videos_per_week: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="Asia/Kolkata")
+
+
 class VideoCandidateRecord(Base, TimestampMixin):
     __tablename__ = "video_candidates"
     __table_args__ = (
