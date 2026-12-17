@@ -30,6 +30,16 @@ class Settings(BaseSettings):
     worker_poll_seconds: int = Field(default=5, gt=0, le=300)
     publish_max_attempts: int = Field(default=5, gt=0, le=20)
 
+    @field_validator(
+        "google_oauth_client_id",
+        "google_oauth_client_secret",
+        "google_oauth_redirect_uri",
+        mode="before",
+    )
+    @classmethod
+    def empty_google_settings_to_none(cls, value):
+        return None if value == "" else value
+
     @field_validator("app_secret_key")
     @classmethod
     def validate_secret_key(cls, value: SecretStr) -> SecretStr:
