@@ -198,13 +198,38 @@ def render_storyboard(snapshot: dict, destination: Path, video_format: str = "sh
         raise RuntimeError("Rendered MP4 failed ffprobe validation")
     import json
     metadata = json.loads(probe.stdout)
-    streams = metadata.get("streams", [])
-    if not any(s.get("codec_type") == "video" and s.get("codec_name") == "h264" for s in streams):
-        raise RuntimeError("Rendered output does not contain an H.264 video stream")
-    if narration_audio is not None and not any(s.get("codec_type") == "audio" for s in streams):
-        raise RuntimeError("Rendered output is missing its narration audio stream")
+    validate_render_metadata(
+        metadata, video_format, require_audio=narration_audio is not None
+    )
     if destination.stat().st_size < 10_000:
         raise RuntimeError("Rendered MP4 is unexpectedly small")
+
+
+def validate_render_metadata(metadata: dict, video_format: str, require_audio: bool) -> None:
+    """Reject incomplete or incorrectly sized renders before they enter review."""
+    import math
+
+    try:
+        duration = float(metadata["format"]["duration"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError("Rendered MP4 is missing a valid duration") from exc
+    if not math.isfinite(duration) or duration <= 0:
+        raise RuntimeError("Rendered MP4 duration must be finite and positive")
+
+    streams = metadata.get("streams", [])
+    video = next(
+        (stream for stream in streams if stream.get("codec_type") == "video"),
+        None,
+    )
+    if video is None or video.get("codec_name") != "h264":
+        raise RuntimeError("Rendered output does not contain an H.264 video stream")
+    expected_width, expected_height = (1080, 1920) if video_format == "short" else (1920, 1080)
+    if (video.get("width"), video.get("height")) != (expected_width, expected_height):
+        raise RuntimeError("Rendered MP4 dimensions do not match the requested video format")
+    if require_audio and not any(
+        stream.get("codec_type") == "audio" for stream in streams
+    ):
+        raise RuntimeError("Rendered output is missing its narration audio stream")
 
 
 def process_one_job() -> bool:
