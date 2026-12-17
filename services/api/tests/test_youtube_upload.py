@@ -1,11 +1,13 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from app.youtube_upload import (
     YoutubeReauthorizationRequired,
     YoutubeUploadError,
+    YoutubeUploadOutcomeUnknown,
     upload_video_resumable,
 )
 
@@ -35,7 +37,10 @@ class FakeHttpClient:
 
     def put(self, url, **kwargs):
         self.calls.append(("put", url, kwargs))
-        return self.responses.pop(0)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
 
 
 def test_resumable_upload_uses_server_acknowledged_range(tmp_path: Path):
@@ -206,6 +211,48 @@ def test_resumable_upload_rejects_malformed_acknowledgement(tmp_path: Path):
     candidate = SimpleNamespace(metadata_json={}, title="Approved title", description="")
 
     with pytest.raises(YoutubeUploadError, match="invalid resumable-upload range"):
+        upload_video_resumable(
+            client=client,
+            access_token="test-access-token",
+            media_path=media,
+            candidate=candidate,
+            chunk_size=256 * 1024,
+        )
+
+
+def test_upload_network_timeout_pauses_for_reconciliation(tmp_path: Path):
+    media = tmp_path / "sample.mp4"
+    media.write_bytes(b"video bytes")
+    client = FakeHttpClient(
+        [
+            FakeResponse(200, headers={"Location": "https://www.googleapis.com/upload/session/uncertain"}),
+            httpx.ReadTimeout("connection closed after request"),
+        ]
+    )
+    candidate = SimpleNamespace(metadata_json={}, title="Approved title", description="")
+
+    with pytest.raises(YoutubeUploadOutcomeUnknown, match="automatic retry is paused"):
+        upload_video_resumable(
+            client=client,
+            access_token="test-access-token",
+            media_path=media,
+            candidate=candidate,
+            chunk_size=256 * 1024,
+        )
+
+
+def test_upload_server_error_pauses_for_reconciliation(tmp_path: Path):
+    media = tmp_path / "sample.mp4"
+    media.write_bytes(b"video bytes")
+    client = FakeHttpClient(
+        [
+            FakeResponse(200, headers={"Location": "https://www.googleapis.com/upload/session/uncertain"}),
+            FakeResponse(503),
+        ]
+    )
+    candidate = SimpleNamespace(metadata_json={}, title="Approved title", description="")
+
+    with pytest.raises(YoutubeUploadOutcomeUnknown, match="HTTP 503"):
         upload_video_resumable(
             client=client,
             access_token="test-access-token",
