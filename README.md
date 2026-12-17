@@ -39,7 +39,7 @@ npm run dev
 
 Set `NEXT_PUBLIC_API_URL` to the deployed API origin. The web client currently uses the API's bearer-token authentication endpoints. Do not use a development API URL for a public deployment.
 
-The web build is checked by `.github/workflows/web.yml`. The manifest enables browser installation where supported. A signed Android APK is a separate release artifact: it requires the Capacitor Android wrapper, a production API URL, Android build verification, and release signing. No APK or production deployment is claimed by this repository until those steps have completed.
+The web build is checked by `.github/workflows/web.yml`. The manifest enables browser installation where supported. Android packaging is configured with Capacitor in `apps/web/capacitor.config.ts`. The `.github/workflows/android.yml` workflow builds a debug APK artifact when the repository Actions variable `NEXT_PUBLIC_API_URL` is set to the HTTPS production API origin. Configure it under **Settings → Secrets and variables → Actions → Variables**. The workflow is intentionally skipped until this URL exists, so it cannot produce an APK that points at localhost. A Play Store/release APK still requires a protected Android signing key and release-signing workflow; no signed production APK or deployment is claimed until those steps have completed.
 
 ## Local API development
 
