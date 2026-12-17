@@ -44,7 +44,8 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Production-grade object storage, backup/restore drills, retention policies, and media lifecycle management.
 - [ ] Email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and managed secret/key rotation.
 - [x] Detect ambiguous YouTube upload outcomes (lost response, timeout, or server error) and pause automatic retries in `reconciliation_required` to prevent duplicate uploads.
-- [ ] Persist provider resumable-session state and build an authenticated operator workflow to reconcile uncertain uploads.
+- [x] Owner-scoped manual reconciliation endpoint and dashboard controls: verify an existing YouTube video ID to mark the job published, or explicitly confirm absence before re-queueing; both decisions are audited and duplicate reconciliation is rejected.
+- [ ] Persist provider resumable-session state and automate remote session/status reconciliation before requiring manual intervention.
 - [ ] Real-device Android testing and signed release packaging.
 
 A green CI run verifies code-level checks only. It does not mean a production service, live Google integration, public website, or APK has been deployed.
