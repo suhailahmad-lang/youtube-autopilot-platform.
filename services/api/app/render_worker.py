@@ -79,10 +79,10 @@ def build_estimated_srt(snapshot: dict, duration_seconds: float) -> str:
         end = duration_seconds if index == len(segments) else cursor + duration_seconds * weight / total_weight
         safe_text = " ".join(segment.replace("-->", "—>").split())
         cues.append(
-            f"{index}\\n{_srt_timestamp(cursor)} --> {_srt_timestamp(end)}\\n{safe_text}\\n"
+            f"{index}\n{_srt_timestamp(cursor)} --> {_srt_timestamp(end)}\n{safe_text}\n"
         )
         cursor = end
-    return "\\n".join(cues)
+    return "\n".join(cues)
 
 
 def render_storyboard(snapshot: dict, destination: Path, video_format: str = "short", narration_audio: Path | None = None, scene_images: list[Path] | None = None) -> None:
