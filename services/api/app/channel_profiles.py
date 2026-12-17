@@ -14,6 +14,7 @@ from app.db.models import AuditEvent, Channel, ChannelProfile, ContentPlanRecord
 from app.db.session import get_db_session
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
 from app.workflows.script_generation import ScriptGenerationError, generate_video_script
+from app.workflows.seo_generation import SeoGenerationError, generate_seo_package
 
 router = APIRouter(prefix="/channels", tags=["channel strategy"])
 
@@ -318,6 +319,42 @@ def generate_channel_script(
     db.refresh(draft)
     return GeneratedScriptResponse(id=draft.id, status=draft.status, **script)
 
+
+class SeoPackageResponse(BaseModel):
+    seo_title: str
+    seo_description: str
+    tags: list[str]
+    hashtags: list[str]
+    thumbnail_concept: str
+    thumbnail_prompt: str
+
+@router.post("/{channel_id}/script-drafts/{draft_id}/generate-seo", response_model=SeoPackageResponse)
+def generate_script_seo_package(channel_id: UUID, draft_id: UUID, user: CurrentUser, db: Annotated[Session, Depends(get_db_session)]) -> SeoPackageResponse:
+    """Generate SEO metadata and a thumbnail brief for a pending script; never publish."""
+    _channel_or_404(db, channel_id, user.id)
+    draft = db.scalar(select(ScriptDraftRecord).where(ScriptDraftRecord.id == draft_id, ScriptDraftRecord.channel_id == channel_id, ScriptDraftRecord.owner_id == user.id).with_for_update())
+    if draft is None:
+        raise HTTPException(status_code=404, detail="Script draft not found")
+    if draft.status != "pending_review":
+        raise HTTPException(status_code=409, detail="SEO can only be generated for a pending script draft")
+    profile = db.get(ChannelProfile, channel_id)
+    settings = get_settings()
+    if profile is None:
+        raise HTTPException(status_code=409, detail="Configure this channel strategy first")
+    if not (settings.ai_provider_base_url and settings.ai_provider_api_key and settings.ai_provider_model):
+        raise HTTPException(status_code=503, detail="AI provider is not configured on the server")
+    strategy = {"niche": profile.niche, "target_audience": profile.target_audience, "primary_language": profile.primary_language, "content_pillars": profile.content_pillars or [], "brand_voice": profile.brand_voice}
+    try:
+        with httpx.Client() as client:
+            package = generate_seo_package(client=client, base_url=settings.ai_provider_base_url, api_key=settings.ai_provider_api_key.get_secret_value(), model=settings.ai_provider_model, script=draft.script_json, channel_strategy=strategy)
+    except SeoGenerationError:
+        raise HTTPException(status_code=502, detail="AI provider returned invalid SEO metadata; no changes were saved") from None
+    updated_script = dict(draft.script_json)
+    updated_script["seo"] = package
+    draft.script_json = updated_script
+    db.add(AuditEvent(owner_id=user.id, channel_id=channel_id, actor_id=str(user.id), action="script_seo.generated", resource_type="script_draft", resource_id=str(draft.id), details_json={"tag_count": len(package["tags"]), "has_thumbnail_brief": True}))
+    db.commit()
+    return SeoPackageResponse(**package)
 
 @router.get("/{channel_id}/script-drafts", response_model=list[ScriptDraftListItem])
 def list_script_drafts(
