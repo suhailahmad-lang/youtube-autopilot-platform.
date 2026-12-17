@@ -11,6 +11,7 @@ from app.db.session import database_is_ready
 from app.media_api import router as media_router
 from app.youtube_oauth import router as youtube_oauth_router
 from app.youtube_analytics import router as youtube_analytics_router
+from app.topic_research import router as topic_research_router
 
 settings = get_settings()
 
@@ -24,6 +25,7 @@ app.include_router(channels_router)
 app.include_router(channel_profiles_router)
 app.include_router(youtube_oauth_router)
 app.include_router(youtube_analytics_router)
+app.include_router(topic_research_router)
 app.include_router(candidates_router)
 app.include_router(media_router)
 
