@@ -6,7 +6,7 @@ This checklist separates repository implementation from live infrastructure and 
 
 - [x] FastAPI authentication, owner-scoped channels, and channel strategy profiles.
 - [x] Content planning, AI-assisted script drafts, persistent script review, and audit events.
-- [x] Explicit script, final-video, and publishing approval gates; publishing is bound to the exact approved candidate version and content digest.
+- [x] Explicit script and final-video approval gates; final-video approval hashes the rendered MP4, creates an exact-snapshot approved candidate and release-approval record, then atomically queues a private-by-default YouTube publish job. The publishing worker rechecks both the approved snapshot and media-byte digest before upload.
 - [x] Authenticated media ingestion with size limits, media validation, SHA-256 integrity checks, and private-volume storage.
 - [x] Signed, owner-bound video and thumbnail preview links with short expiry.
 - [x] SEO metadata and thumbnail creative briefs, provider-backed landscape thumbnail generation, and dashboard preview.
