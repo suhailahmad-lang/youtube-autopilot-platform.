@@ -9,10 +9,11 @@ CREATE TABLE calendar_events (
   format VARCHAR(24) NOT NULL CHECK (format IN ('short', 'long_form')),
   status VARCHAR(24) NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'cancelled')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT uq_calendar_channel_scheduled_at UNIQUE (channel_id, scheduled_at)
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE UNIQUE INDEX uq_calendar_channel_scheduled_at_active
+  ON calendar_events (channel_id, scheduled_at) WHERE status = 'planned';
 CREATE INDEX ix_calendar_events_owner_schedule
   ON calendar_events (owner_id, scheduled_at);
 CREATE INDEX ix_calendar_events_channel_schedule
