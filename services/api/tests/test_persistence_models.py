@@ -1,11 +1,5 @@
 from app.db.base import Base
-from app.db.models import (
-    AuditEvent,
-    CandidateState,
-    Channel,
-    ReleaseApprovalRecord,
-    VideoCandidateRecord,
-)
+from app.db.models import AuditEvent, Channel, ReleaseApprovalRecord, VideoCandidateRecord
 
 
 def test_expected_persistence_tables_are_registered() -> None:
