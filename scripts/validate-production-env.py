@@ -48,6 +48,9 @@ def main() -> int:
         "WORKER_DB_PASSWORD",
         "APP_SECRET_KEY",
         "CORS_ORIGINS",
+        "WEB_APP_URL",
+        "SMTP_HOST",
+        "SMTP_FROM_EMAIL",
         "GOOGLE_OAUTH_CLIENT_ID",
         "GOOGLE_OAUTH_CLIENT_SECRET",
         "GOOGLE_OAUTH_REDIRECT_URI",
@@ -94,7 +97,7 @@ def main() -> int:
         except (ValueError, base64.binascii.Error):
             errors.append("YOUTUBE_TOKEN_ENCRYPTION_KEY must be URL-safe base64")
 
-    for key in ("NEXT_PUBLIC_API_URL", "GOOGLE_OAUTH_REDIRECT_URI"):
+    for key in ("NEXT_PUBLIC_API_URL", "GOOGLE_OAUTH_REDIRECT_URI", "WEB_APP_URL"):
         value = env.get(key, "")
         if value:
             parsed = urlparse(value)
@@ -108,6 +111,18 @@ def main() -> int:
             parsed = urlparse(value)
             if parsed.scheme != "https" or not parsed.netloc:
                 errors.append(f"{key} must be an absolute HTTPS URL")
+
+    try:
+        smtp_port = int(env.get("SMTP_PORT", "587"))
+        if not 1 <= smtp_port <= 65535:
+            raise ValueError
+    except ValueError:
+        errors.append("SMTP_PORT must be an integer between 1 and 65535")
+        smtp_port = 587
+    if smtp_port != 465 and env.get("SMTP_USE_STARTTLS", "true").lower() not in {"true", "1", "yes"}:
+        errors.append("Production SMTP must use implicit TLS on port 465 or STARTTLS")
+    if bool(env.get("SMTP_USERNAME", "").strip()) != bool(env.get("SMTP_PASSWORD", "").strip()):
+        errors.append("SMTP_USERNAME and SMTP_PASSWORD must be configured together")
 
     origins = [item.strip() for item in env.get("CORS_ORIGINS", "").split(",") if item.strip()]
     if not origins or any(urlparse(item).scheme != "https" or not urlparse(item).netloc for item in origins):
