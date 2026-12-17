@@ -62,7 +62,7 @@ A green CI run verifies code-level checks only. It does not mean a production se
 - [x] Add a production environment validator that rejects example secrets, weak/reused database passwords, invalid encryption keys, and non-HTTPS provider/API origins before deployment; automated tests cover valid configuration and key/password/endpoint rejection.
 - [x] Add an idempotent production deployment script that validates secrets and Compose, starts PostgreSQL, applies migrations, builds services, and checks API/web readiness plus worker process state.
 - [x] Add a post-deployment smoke-test script that revalidates production configuration, checks all six runtime services, verifies PostgreSQL, and probes API liveness/readiness plus the web listener.
-- [x] Implement opt-in, owner-scoped recurring content-plan schedules with durable PostgreSQL leases, retry handling, audit events, and a dedicated automation worker. This creates review-only editorial plans and cannot approve or publish videos.
+- [x] Implement opt-in, owner-scoped recurring content-plan schedules with durable PostgreSQL leases, live YouTube topic evidence enrichment, retry handling, audit events, and a dedicated automation worker. This creates review-only editorial plans and cannot approve or publish videos.
 - [ ] Apply migrations and run the deployment script on the real production host.
 - [ ] Verify live health endpoints and a private upload on a dedicated test channel before onboarding real channels.
 
