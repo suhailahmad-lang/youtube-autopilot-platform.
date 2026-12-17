@@ -29,6 +29,9 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
+  IF p_owner_id IS DISTINCT FROM nullif(current_setting('app.owner_id', true), '')::uuid THEN
+    RETURN FALSE;
+  END IF;
   UPDATE public.publish_jobs
   SET scheduled_at = p_scheduled_at, updated_at = now()
   WHERE id = p_job_id
@@ -48,6 +51,9 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
+  IF p_owner_id IS DISTINCT FROM nullif(current_setting('app.owner_id', true), '')::uuid THEN
+    RETURN FALSE;
+  END IF;
   UPDATE public.publish_jobs
   SET state = 'cancelled', updated_at = now()
   WHERE id = p_job_id
