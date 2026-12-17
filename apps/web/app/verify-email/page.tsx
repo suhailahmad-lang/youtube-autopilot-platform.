@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -24,5 +25,5 @@ export default function VerifyEmailPage() {
     } catch (error) { setNotice(error instanceof Error ? error.message : "Verification failed"); }
     finally { setBusy(false); }
   }
-  return <main className="auth-shell"><section className="auth-card"><div className="brand-mark">✓</div><p className="eyebrow">ACCOUNT SECURITY</p><h1>Verify your email</h1><p className="muted">Confirm your email address to activate sign-in for your account.</p><p className="notice">{notice}</p>{token && <button disabled={busy} onClick={verify}>{busy ? "Verifying…" : "Verify email address"}</button>}<a className="text-button" href="/">Return to sign in</a></section></main>;
+  return <main className="auth-shell"><section className="auth-card"><div className="brand-mark">✓</div><p className="eyebrow">ACCOUNT SECURITY</p><h1>Verify your email</h1><p className="muted">Confirm your email address to activate sign-in for your account.</p><p className="notice">{notice}</p>{token && <button disabled={busy} onClick={verify}>{busy ? "Verifying…" : "Verify email address"}</button>}<Link className="text-button" href="/">Return to sign in</Link></section></main>;
 }
