@@ -13,6 +13,8 @@ from app.db.models import (
     AuditEvent,
     CandidateState,
     Channel,
+    PublishJobRecord,
+    PublishJobState,
     ReleaseApprovalRecord,
     VideoCandidateRecord,
 )
@@ -57,6 +59,7 @@ class CandidateResponse(BaseModel):
     description: str
     media_object_key: str
     content_sha256: str
+    publish_job_id: UUID | None = None
 
 
 def _content_hash(
@@ -309,6 +312,27 @@ def review_candidate(
             note=payload.note,
         )
     )
+    publish_job = None
+    if decision is CandidateStatus.APPROVED:
+        idempotency_key = hashlib.sha256(
+            f"{candidate.id}:{candidate.version}:{candidate.content_sha256}".encode("utf-8")
+        ).hexdigest()
+        publish_job = db.scalar(
+            select(PublishJobRecord).where(PublishJobRecord.idempotency_key == idempotency_key)
+        )
+        if publish_job is None:
+            publish_job = PublishJobRecord(
+                owner_id=user.id,
+                channel_id=candidate.channel_id,
+                candidate_id=candidate.id,
+                candidate_version=candidate.version,
+                content_sha256=candidate.content_sha256,
+                idempotency_key=idempotency_key,
+                state=PublishJobState.QUEUED,
+            )
+            db.add(publish_job)
+            db.flush()
+
     db.add(
         AuditEvent(
             owner_id=user.id,
@@ -320,9 +344,13 @@ def review_candidate(
             details_json={
                 "version": candidate.version,
                 "content_sha256": candidate.content_sha256,
+                "publish_job_id": str(publish_job.id) if publish_job else None,
             },
         )
     )
     db.commit()
     db.refresh(candidate)
-    return _response(candidate)
+    response = _response(candidate)
+    if publish_job is not None:
+        response.publish_job_id = publish_job.id
+    return response
