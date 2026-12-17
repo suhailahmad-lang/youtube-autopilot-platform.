@@ -50,3 +50,53 @@ def test_filesystem_delete_is_idempotent(monkeypatch, tmp_path):
     delete_object("channel/video.mp4")
     delete_object("channel/video.mp4")
     assert object_exists("channel/video.mp4") is False
+
+
+def test_s3_storage_adapter_round_trip_with_private_object_client(monkeypatch, tmp_path):
+    import io
+
+    _settings(monkeypatch, tmp_path)
+    monkeypatch.setenv("MEDIA_STORAGE_BACKEND", "s3")
+    monkeypatch.setenv("MEDIA_S3_BUCKET", "private-test-bucket")
+    from app.config import get_settings
+    get_settings.cache_clear()
+    import app.media_storage as storage
+
+    objects = {}
+
+    class FakeS3:
+        def upload_file(self, filename, bucket, key, ExtraArgs=None):
+            assert bucket == "private-test-bucket"
+            objects[key] = Path(filename).read_bytes()
+
+        def download_file(self, bucket, key, filename):
+            Path(filename).write_bytes(objects[key])
+
+        def get_object(self, Bucket, Key):
+            assert Bucket == "private-test-bucket"
+            return {"Body": io.BytesIO(objects[Key])}
+
+        def delete_object(self, Bucket, Key):
+            objects.pop(Key, None)
+
+        def head_object(self, Bucket, Key):
+            if Key not in objects:
+                error = type("Missing", (Exception,), {})()
+                error.response = {"Error": {"Code": "404"}}
+                raise error
+            return {}
+
+    monkeypatch.setattr(storage, "_s3_client", lambda: FakeS3())
+    source = tmp_path / "source.png"
+    source.write_bytes(b"private-image-bytes")
+    storage.put_file(source, "channel/thumbnails/image.png", content_type="image/png")
+
+    assert storage.object_exists("channel/thumbnails/image.png") is True
+    assert b"".join(storage.iter_object("channel/thumbnails/image.png", 5)) == source.read_bytes()
+
+    destination = tmp_path / "downloaded.png"
+    storage.download_file("channel/thumbnails/image.png", destination)
+    assert destination.read_bytes() == source.read_bytes()
+
+    storage.delete_object("channel/thumbnails/image.png")
+    assert storage.object_exists("channel/thumbnails/image.png") is False
