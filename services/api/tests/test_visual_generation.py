@@ -67,3 +67,34 @@ def test_rejects_non_image_provider_response(tmp_path: Path) -> None:
                 prompt="A peaceful city park",
                 destination=tmp_path / "scene.png",
             )
+
+
+def test_thumbnail_generation_requests_landscape_artwork(tmp_path: Path) -> None:
+    import base64
+    import json
+
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={"data": [{"b64_json": base64.b64encode(PNG_BYTES).decode()}]},
+        )
+
+    from app.workflows.visual_generation import generate_thumbnail_image
+
+    destination = tmp_path / "thumbnail.png"
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        generate_thumbnail_image(
+            client=client,
+            base_url="https://images.example/v1",
+            api_key="secret-token",
+            model="image-model",
+            prompt="A clear visual metaphor for learning",
+            destination=destination,
+        )
+
+    assert seen["body"]["size"] == "1536x1024"
+    assert "no lettering or typography" in seen["body"]["prompt"]
+    assert destination.read_bytes() == PNG_BYTES
