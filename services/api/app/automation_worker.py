@@ -86,7 +86,7 @@ def process_due_schedules() -> int:
                         evidence = research_evidence[index % len(research_evidence)]
                         brief["research_status"] = research_status
                         brief["trend_evidence"] = evidence
-                        brief["working_title"] = evidence["title"][:190]
+                        brief["trend_informed_angle"] = evidence["suggested_angle"]
                         brief["research_checks"] = list(brief["research_checks"]) + [
                             "Use the linked public video as demand evidence only; create original framing and verify all facts."
                         ]
