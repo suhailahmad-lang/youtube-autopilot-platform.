@@ -178,3 +178,20 @@ The channel calendar preview is available at `GET /channels/{channel_id}/calenda
 Apply `services/api/migrations/0015_calendar_events.sql` after migration 0014, followed by `services/api/migrations/0016_calendar_publish_link.sql`. The table uses forced PostgreSQL row-level security, owner policies, a partial unique index preventing two active events on the same channel/time, and an audit trail for create/update/cancel operations. Time values must include an offset consistent with the selected IANA timezone. Cancelled slots may be reused.
 
 **Important:** editorial calendar events are planning records only. They do not create publish jobs, authorize a YouTube upload, or bypass the final video approval gate. A separate approved release candidate and its approval record are still required before publishing.
+
+
+## Production deployment runbook
+
+Production deployment is an operator-run procedure; CI does not provision cloud resources or publish a live service.
+
+1. Provision a Linux host with Docker Engine and the Docker Compose plugin, persistent disk, DNS, and a TLS reverse proxy. Route the public app hostname to the web container on loopback port 8080 and the API hostname to the API container on loopback port 8000. Terminate TLS at the reverse proxy; do not expose the database or worker containers publicly.
+2. Copy `.env.production.example` to `.env.production`. Replace every example value with unique production credentials. Use distinct database passwords for the admin, API, and worker roles; generate APP_SECRET_KEY with at least 32 random bytes; generate YOUTUBE_TOKEN_ENCRYPTION_KEY from 32 random bytes encoded as URL-safe base64. Set the real HTTPS app/API origins, Google OAuth client ID/secret/redirect URI, YouTube Data API key, and AI/TTS/visual provider credentials.
+3. Confirm the Google OAuth redirect URI exactly matches the URI registered in Google Cloud. Keep all secrets in the host's restricted environment file or a secret manager; never commit it.
+4. Validate and start PostgreSQL: `docker compose --env-file .env.production config --quiet`, then `docker compose --env-file .env.production up -d db`.
+5. Apply migrations as the database administrator: `docker compose --env-file .env.production --profile ops run --rm migrate`. The migration runner records applied migration filenames and is safe to re-run.
+6. Start application services: `docker compose --env-file .env.production up -d --build api worker render-worker web`. Check `docker compose --env-file .env.production ps` and `docker compose --env-file .env.production logs --tail=200 api worker render-worker web`.
+7. Verify `https://api.example.com/health/live`, `https://api.example.com/health/ready`, and the public web app through the TLS proxy. Replace example hostnames with the configured real domains.
+8. Connect a dedicated test YouTube channel, generate a test video, inspect the final rendered file, approve it, and confirm the first upload is private in YouTube Studio. Exercise worker restart recovery and reconciliation before onboarding other channels.
+9. Configure backups for PostgreSQL and media volume, test restore, monitor disk capacity and worker logs, and configure alerting before regular operation.
+
+The Compose file intentionally binds web/API ports to loopback. A host-level TLS reverse proxy and firewall are required. Local named volumes are not a substitute for off-host backups or highly available object storage. Android debug packaging requires the HTTPS API URL in the GitHub Actions variable `NEXT_PUBLIC_API_URL`; a signed release APK additionally requires protected signing credentials.
