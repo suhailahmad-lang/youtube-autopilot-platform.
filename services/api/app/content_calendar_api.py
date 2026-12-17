@@ -175,6 +175,8 @@ def list_calendar_events(
     channel_id: UUID,
     user: CurrentUser,
     db: Annotated[Session, Depends(get_db_session)],
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
 ) -> list[CalendarEventRecord]:
     set_owner_context(db, user.id)
     _owned_channel(db, channel_id, user.id)
@@ -182,6 +184,8 @@ def list_calendar_events(
         select(CalendarEventRecord)
         .where(CalendarEventRecord.channel_id == channel_id, CalendarEventRecord.owner_id == user.id)
         .order_by(CalendarEventRecord.scheduled_at)
+        .limit(limit)
+        .offset(offset)
     ))
 
 
