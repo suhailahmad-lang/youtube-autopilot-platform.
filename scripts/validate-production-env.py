@@ -101,8 +101,10 @@ def main() -> int:
             if parsed.scheme != "https" or not parsed.netloc:
                 errors.append(f"{key} must be an absolute HTTPS URL")
     for key in ("AI_PROVIDER_BASE_URL", "TTS_PROVIDER_BASE_URL", "VISUAL_PROVIDER_BASE_URL"):
-        value = env.get(key, "")
+        value = env.get(key, "").strip()
         if value:
+            if any(marker in value.lower() for marker in placeholders):
+                errors.append(f"{key} still contains an example placeholder")
             parsed = urlparse(value)
             if parsed.scheme != "https" or not parsed.netloc:
                 errors.append(f"{key} must be an absolute HTTPS URL")
