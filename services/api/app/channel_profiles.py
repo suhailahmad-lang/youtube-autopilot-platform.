@@ -1,4 +1,7 @@
 from typing import Annotated, Literal
+import os
+from pathlib import Path
+from uuid import uuid4
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -15,6 +18,7 @@ from app.db.session import get_db_session
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
 from app.workflows.script_generation import ScriptGenerationError, generate_video_script
 from app.workflows.seo_generation import SeoGenerationError, generate_seo_package
+from app.workflows.visual_generation import generate_thumbnail_image
 
 router = APIRouter(prefix="/channels", tags=["channel strategy"])
 
@@ -579,4 +583,89 @@ def review_production_video(
         status=job.status, script_snapshot=job.script_snapshot_json,
         media_available=bool(job.output_media_object_key),
         error_message=job.error_message, created_at=job.created_at.isoformat(),
+    )
+
+
+class ThumbnailGenerationResponse(BaseModel):
+    generated: bool
+    preview_url: str
+
+
+@router.post("/{channel_id}/script-drafts/{draft_id}/generate-thumbnail", response_model=ThumbnailGenerationResponse)
+def generate_script_thumbnail(
+    channel_id: UUID,
+    draft_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> ThumbnailGenerationResponse:
+    """Generate private landscape thumbnail artwork for a script awaiting human review."""
+    channel = _channel_or_404(db, channel_id, user.id)
+    draft = db.scalar(
+        select(ScriptDraftRecord).where(
+            ScriptDraftRecord.id == draft_id,
+            ScriptDraftRecord.channel_id == channel_id,
+            ScriptDraftRecord.owner_id == user.id,
+        ).with_for_update()
+    )
+    if draft is None:
+        raise HTTPException(status_code=404, detail="Script draft not found")
+    if draft.status != "pending_review":
+        raise HTTPException(status_code=409, detail="Thumbnail generation is only available for pending script drafts")
+    seo = (draft.script_json or {}).get("seo") or {}
+    prompt = seo.get("thumbnail_prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise HTTPException(status_code=409, detail="Generate the SEO and thumbnail brief first")
+    settings = get_settings()
+    if not (settings.visual_provider_base_url and settings.visual_provider_api_key and settings.visual_provider_model):
+        raise HTTPException(status_code=503, detail="Visual generation provider is not configured on the server")
+
+    root = Path(settings.media_storage_root).resolve()
+    channel_dir = root / str(channel.id)
+    channel_dir.mkdir(parents=True, exist_ok=True)
+    safe_dir = channel_dir.resolve(strict=True)
+    try:
+        safe_dir.relative_to(root)
+    except ValueError:
+        raise HTTPException(status_code=500, detail="Media storage path is not safe") from None
+    object_name = f"thumbnail-{draft.id}-{uuid4().hex}.png"
+    destination = safe_dir / object_name
+    temporary = safe_dir / f".{object_name}.part"
+    try:
+        with httpx.Client(timeout=120.0) as client:
+            generate_thumbnail_image(
+                client=client,
+                base_url=settings.visual_provider_base_url,
+                api_key=settings.visual_provider_api_key.get_secret_value(),
+                model=settings.visual_provider_model,
+                prompt=prompt,
+                destination=temporary,
+            )
+        os.replace(temporary, destination)
+    except (OSError, ValueError, httpx.HTTPError):
+        temporary.unlink(missing_ok=True)
+        raise HTTPException(status_code=502, detail="Thumbnail provider failed; no thumbnail was saved") from None
+
+    updated_script = dict(draft.script_json)
+    updated_seo = dict(seo)
+    updated_seo["thumbnail_object_key"] = f"{channel.id}/{object_name}"
+    updated_script["seo"] = updated_seo
+    draft.script_json = updated_script
+    db.add(AuditEvent(
+        owner_id=user.id,
+        channel_id=channel.id,
+        actor_id=str(user.id),
+        action="script_thumbnail.generated",
+        resource_type="script_draft",
+        resource_id=str(draft.id),
+        details_json={"content_type": "image/png", "private_storage": True},
+    ))
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        destination.unlink(missing_ok=True)
+        raise
+    return ThumbnailGenerationResponse(
+        generated=True,
+        preview_url=f"/channels/{channel_id}/script-drafts/{draft.id}/thumbnail-url",
     )
