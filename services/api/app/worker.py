@@ -6,6 +6,7 @@ snapshot immediately before starting an upload.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import socket
@@ -69,6 +70,26 @@ def resolve_media_path(storage_root: str | Path, object_key: str) -> Path:
     if not target.is_file():
         raise ValueError("Media object is not a regular file")
     return target
+
+
+def verify_media_integrity(media_path: Path, candidate) -> None:
+    """Require the exact uploaded bytes to match the digest inside the approved snapshot."""
+    metadata = candidate.metadata_json or {}
+    expected = metadata.get("media_sha256")
+    if not isinstance(expected, str) or len(expected) != 64:
+        raise PublishJobNotReadyError("Approved candidate is missing its media SHA-256 digest")
+    digest = hashlib.sha256()
+    with media_path.open("rb") as media:
+        for chunk in iter(lambda: media.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    if not hmac_compare_digest(digest.hexdigest(), expected.lower()):
+        raise PublishJobNotReadyError("Media bytes do not match the approved SHA-256 digest")
+
+
+def hmac_compare_digest(actual: str, expected: str) -> bool:
+    import hmac
+
+    return hmac.compare_digest(actual, expected)
 
 
 def retry_delay_seconds(attempt_count: int) -> int:
@@ -222,6 +243,7 @@ def process_one_job(worker_id: str) -> bool:
                 media_path = resolve_media_path(
                     settings.media_storage_root, candidate.media_object_key
                 )
+                verify_media_integrity(media_path, candidate)
                 result = upload_video_resumable(
                     client=client,
                     access_token=access_token,
