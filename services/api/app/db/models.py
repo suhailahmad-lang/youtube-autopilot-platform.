@@ -132,7 +132,10 @@ class AuditEvent(Base):
 
 class YoutubeOAuthState(Base):
     __tablename__ = "youtube_oauth_states"
-    __table_args__ = (Index("ix_youtube_oauth_states_expiry", "expires_at"),)
+    __table_args__ = (
+        Index("ix_youtube_oauth_states_expiry", "expires_at"),
+        Index("ix_youtube_oauth_states_owner", "owner_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     owner_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
