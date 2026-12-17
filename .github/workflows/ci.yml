@@ -36,3 +36,5 @@ jobs:
         run: sh -n db/init/01-runtime-role.sh
       - name: Validate production deployment script
         run: sh -n scripts/deploy-production.sh
+      - name: Validate production backup script
+        run: sh -n scripts/backup-production.sh
