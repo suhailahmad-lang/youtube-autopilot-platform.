@@ -110,6 +110,7 @@ def finish_youtube_connection(
             YoutubeOAuthState.expires_at > now,
         )
         .values(consumed_at=now)
+        .execution_options(synchronize_session=False)
     )
     if consumed.rowcount != 1:
         db.rollback()
