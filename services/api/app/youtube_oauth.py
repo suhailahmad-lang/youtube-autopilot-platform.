@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
 from app.config import get_settings
-from app.db.models import Channel, YoutubeOAuthState
+from app.db.models import AuditEvent, Channel, YoutubeOAuthState
 from app.db.session import get_db_session, set_owner_context
 from app.youtube_credentials import encrypt_youtube_refresh_token
 
@@ -19,6 +19,7 @@ router = APIRouter(prefix="/integrations/youtube", tags=["YouTube integration"])
 
 _GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+_GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 _YOUTUBE_CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
 _YOUTUBE_SCOPES = (
     "https://www.googleapis.com/auth/youtube.readonly",
@@ -203,3 +204,48 @@ def finish_youtube_connection(
         )
     db.commit()
     return {"status": "connected", "channels": connected}
+
+
+@router.post("/channels/{channel_id}/disconnect")
+def disconnect_youtube_channel(
+    channel_id: str,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> dict[str, str]:
+    """Revoke Google's refresh token before removing the local credential."""
+    from uuid import UUID
+    from app.youtube_credentials import decrypt_youtube_refresh_token
+
+    try:
+        parsed_id = UUID(channel_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Channel not found") from None
+    channel = db.scalar(select(Channel).where(Channel.id == parsed_id, Channel.owner_id == user.id))
+    if channel is None:
+        raise HTTPException(status_code=404, detail="Channel not found")
+    if not channel.oauth_refresh_token_ciphertext or not channel.oauth_key_version:
+        channel.status = "disconnected"
+        db.commit()
+        return {"status": "disconnected"}
+    _oauth_configuration()
+    refresh_token = decrypt_youtube_refresh_token(channel.oauth_refresh_token_ciphertext, channel.id, channel.oauth_key_version)
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            response = client.post(_GOOGLE_REVOKE_URL, data={"token": refresh_token})
+            response.raise_for_status()
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Google could not confirm token revocation; local credentials were retained") from None
+    channel.oauth_refresh_token_ciphertext = None
+    channel.oauth_key_version = None
+    channel.status = "disconnected"
+    db.add(AuditEvent(
+        owner_id=user.id,
+        channel_id=channel.id,
+        actor_id=str(user.id),
+        action="youtube_channel.disconnected",
+        resource_type="channel",
+        resource_id=str(channel.id),
+        details_json={"google_refresh_token_revoked": True},
+    ))
+    db.commit()
+    return {"status": "disconnected"}
