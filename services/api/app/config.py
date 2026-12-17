@@ -1,3 +1,4 @@
+import base64
 from functools import lru_cache
 
 from pydantic import Field, SecretStr, field_validator
@@ -19,12 +20,30 @@ class Settings(BaseSettings):
     auth_token_ttl_minutes: int = Field(default=30, gt=0, le=1440)
     database_url: str
     cors_origins: str = "http://localhost:3000"
+    google_oauth_client_id: str | None = None
+    google_oauth_client_secret: SecretStr | None = None
+    google_oauth_redirect_uri: str | None = None
+    youtube_token_encryption_key: SecretStr | None = None
+    youtube_token_key_version: str = "v1"
 
     @field_validator("app_secret_key")
     @classmethod
     def validate_secret_key(cls, value: SecretStr) -> SecretStr:
         if len(value.get_secret_value().encode("utf-8")) < 32:
             raise ValueError("APP_SECRET_KEY must contain at least 32 bytes")
+        return value
+
+    @field_validator("youtube_token_encryption_key")
+    @classmethod
+    def validate_youtube_encryption_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return value
+        try:
+            decoded = base64.urlsafe_b64decode(value.get_secret_value().encode("ascii"))
+        except (ValueError, UnicodeEncodeError) as exc:
+            raise ValueError("YOUTUBE_TOKEN_ENCRYPTION_KEY must be URL-safe base64") from exc
+        if len(decoded) != 32:
+            raise ValueError("YOUTUBE_TOKEN_ENCRYPTION_KEY must decode to exactly 32 bytes")
         return value
 
     @property
