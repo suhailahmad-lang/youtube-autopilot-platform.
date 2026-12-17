@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.client_ip import get_client_ip
-from app.db.models import PasswordResetToken, User
+from app.db.models import EmailVerificationToken, PasswordResetToken, User
 from app.db.session import get_db_session, set_owner_context
 from app.security import create_access_token, decode_access_token_claims, hash_password, verify_password
 from app.login_throttle import (
@@ -91,7 +91,7 @@ def _unauthorized() -> HTTPException:
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: Credentials, request: Request, db: Annotated[Session, Depends(get_db_session)]):
+def register(payload: Credentials, request: Request, background_tasks: BackgroundTasks, db: Annotated[Session, Depends(get_db_session)]):
     from app.config import get_settings
 
     client_ip = get_client_ip(request, get_settings().trusted_proxy_ips)
@@ -107,7 +107,7 @@ def register(payload: Credentials, request: Request, db: Annotated[Session, Depe
     existing = db.scalar(select(User).where(func.lower(User.email) == payload.email))
     if existing is not None:
         raise HTTPException(status_code=409, detail="An account with this email already exists")
-    user = User(email=payload.email, password_hash=hash_password(payload.password))
+    user = User(email=payload.email, password_hash=hash_password(payload.password), is_email_verified=False)
     db.add(user)
     try:
         db.commit()
@@ -118,6 +118,17 @@ def register(payload: Credentials, request: Request, db: Annotated[Session, Depe
             detail="An account with this email already exists",
         ) from None
     db.refresh(user)
+    settings = get_settings()
+    if settings.smtp_host and settings.smtp_from_email and settings.web_app_url:
+        now = datetime.now(timezone.utc)
+        raw_token = secrets.token_urlsafe(32)
+        db.add(EmailVerificationToken(
+            user_id=user.id,
+            token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+            expires_at=now + timedelta(minutes=settings.email_verification_ttl_minutes),
+        ))
+        db.commit()
+        background_tasks.add_task(_deliver_email_verification, user.email, raw_token)
     return UserResponse(id=user.id, email=user.email)
 
 
@@ -139,6 +150,8 @@ def login(payload: Credentials, request: Request, db: Annotated[Session, Depends
     password_valid = verify_password(payload.password, password_hash)
     if user is None or not user.is_active or not password_valid:
         raise _unauthorized()
+    if not user.is_email_verified:
+        raise HTTPException(status_code=403, detail="Verify your email address before signing in")
     clear_login_attempts(db, payload.email)
     ttl = settings.auth_token_ttl_minutes * 60
     return TokenResponse(access_token=create_access_token(user.id, user.token_version), expires_in=ttl)
@@ -233,6 +246,60 @@ def confirm_password_reset(
     )
     db.commit()
     return MessageResponse(message="Password updated. You can now sign in with your new password.")
+
+
+def _deliver_email_verification(recipient: str, token: str) -> None:
+    from app.email_delivery import send_email_verification_email
+    try:
+        send_email_verification_email(recipient, token)
+    except Exception as exc:
+        logger.warning("Email-verification delivery failed (%s)", type(exc).__name__)
+
+
+class EmailVerificationConfirmation(BaseModel):
+    token: str = Field(min_length=32, max_length=256)
+
+
+@router.post("/email-verification/confirm", response_model=MessageResponse)
+def confirm_email_verification(payload: EmailVerificationConfirmation, db: Annotated[Session, Depends(get_db_session)]) -> MessageResponse:
+    now = datetime.now(timezone.utc)
+    digest = hashlib.sha256(payload.token.encode("utf-8")).hexdigest()
+    user_id = db.scalar(
+        update(EmailVerificationToken)
+        .where(EmailVerificationToken.token_hash == digest, EmailVerificationToken.used_at.is_(None), EmailVerificationToken.expires_at > now)
+        .values(used_at=now)
+        .returning(EmailVerificationToken.user_id)
+    )
+    if user_id is None:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Invalid or expired email-verification token")
+    user = db.get(User, user_id)
+    if user is None or not user.is_active:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Invalid or expired email-verification token")
+    user.is_email_verified = True
+    db.execute(update(EmailVerificationToken).where(EmailVerificationToken.user_id == user_id, EmailVerificationToken.used_at.is_(None)).values(used_at=now))
+    db.commit()
+    return MessageResponse(message="Email verified. You can now sign in.")
+
+
+@router.post("/email-verification/resend", response_model=MessageResponse)
+def resend_email_verification(payload: EmailRequest, request: Request, background_tasks: BackgroundTasks, db: Annotated[Session, Depends(get_db_session)]) -> MessageResponse:
+    from app.config import get_settings
+    settings = get_settings()
+    client_ip = get_client_ip(request, settings.trusted_proxy_ips)
+    if consume_password_reset_attempt(db, client_ip) > 5:
+        raise HTTPException(status_code=429, detail="Too many requests. Try again later.", headers={"Retry-After": "3600"})
+    user = db.scalar(select(User).where(func.lower(User.email) == payload.email))
+    if user is not None and user.is_active and not user.is_email_verified and settings.smtp_host and settings.smtp_from_email and settings.web_app_url:
+        now = datetime.now(timezone.utc)
+        db.execute(update(EmailVerificationToken).where(EmailVerificationToken.user_id == user.id, EmailVerificationToken.used_at.is_(None)).values(used_at=now))
+        raw_token = secrets.token_urlsafe(32)
+        db.add(EmailVerificationToken(user_id=user.id, token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(), expires_at=now + timedelta(minutes=settings.email_verification_ttl_minutes)))
+        db.commit()
+        background_tasks.add_task(_deliver_email_verification, user.email, raw_token)
+    return MessageResponse(message="If the account needs verification, instructions will be sent.")
+
 
 def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
