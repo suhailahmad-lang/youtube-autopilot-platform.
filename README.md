@@ -57,3 +57,16 @@ The API includes an owner-authenticated connection flow:
 Apply `services/api/migrations/0003_youtube_oauth.sql` after migrations 0001 and 0002. Configure `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and `GOOGLE_OAUTH_REDIRECT_URI` in the deployment secret manager. The redirect URI must exactly match the URI registered in Google Cloud. Configure `YOUTUBE_TOKEN_ENCRYPTION_KEY` as URL-safe base64 encoding of a unique random 32-byte key and set `YOUTUBE_TOKEN_KEY_VERSION`. Never use the example or a shared development key in production.
 
 The current encryption-key configuration is a deployment secret, not a managed KMS integration. Before production launch, move key custody and rotation to a managed KMS or secrets-backed envelope-encryption service, restrict callback rate/abuse, add OAuth disconnect and token revocation, and test the production PostgreSQL RLS policies using the actual least-privilege application role.
+
+## Video candidate review and release approval
+
+The API also provides an owner-scoped review lifecycle:
+- Create a candidate under an owned channel with `POST /channels/{channel_id}/candidates`.
+- List and inspect candidates with `GET /channels/{channel_id}/candidates` and `GET /candidates/{candidate_id}`.
+- Submit a draft for review with `POST /candidates/{candidate_id}/submit`.
+- Record an explicit owner decision with `POST /candidates/{candidate_id}/review` using `approved`, `rejected`, or `changes_requested`.
+- Create a new immutable version after a change request or rejection with `POST /candidates/{candidate_id}/revisions`.
+
+The API calculates a SHA-256 digest from the exact candidate metadata, title, description, format, and media object key. Approval records bind the owner decision to that exact candidate ID, version, and digest. Revisions receive a new ID and version, so an approval for an older snapshot cannot authorize a changed video. Candidate creation, submission, review, and revision are recorded in the append-only audit log.
+
+This implements the review/approval data path only. The publishing worker and YouTube upload adapter are separate future milestones; no endpoint in this stage uploads or publishes a video.
