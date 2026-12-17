@@ -176,7 +176,7 @@ def process_one_job() -> bool:
     object_key = f"{channel_id}/renders/{object_name}"
     output = Path(settings.media_storage_root) / object_key
     try:
-        if not all((settings.tts_provider_base_url, settings.tts_provider_api_key, settings.tts_provider_model, settings.tts_provider_voice)):
+        if not all((settings.tts_provider_base_url, settings.tts_provider_model, settings.tts_provider_voice)) or not settings.tts_provider_api_key or not settings.tts_provider_api_key.get_secret_value().strip():
             raise RuntimeError("TTS provider is not configured; set TTS_PROVIDER_BASE_URL, TTS_PROVIDER_API_KEY, TTS_PROVIDER_MODEL and TTS_PROVIDER_VOICE")
         narration = snapshot.get("narration")
         if not isinstance(narration, str) or not narration.strip():
@@ -217,6 +217,7 @@ def process_one_job() -> bool:
         logger.info("Rendered production job %s", job_id)
     except Exception as exc:
         output.unlink(missing_ok=True)
+        output.with_suffix(".mp3").unlink(missing_ok=True)
         with _session_factory() as db:
             _set_owner_context(db, owner_id)
             current = db.scalar(
