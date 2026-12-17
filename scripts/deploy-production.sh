@@ -58,7 +58,7 @@ until compose exec -T web wget -qO /dev/null http://127.0.0.1:8080/; do
   sleep 2
 done
 
-for service in worker render-worker automation-worker; do
+for service in worker render-worker automation-worker caddy; do
   if ! compose ps --status running --services | grep -qx "$service"; then
     compose logs --tail=100 "$service" >&2
     echo "$service is not running." >&2
