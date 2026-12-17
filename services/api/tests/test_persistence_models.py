@@ -35,3 +35,7 @@ def test_approval_is_bound_to_a_candidate() -> None:
 def test_audit_events_have_owner_scope() -> None:
     assert "owner_id" in AuditEvent.__table__.c
     assert "created_at" in AuditEvent.__table__.c
+
+
+def test_audit_event_timestamp_has_database_default() -> None:
+    assert AuditEvent.__table__.c.created_at.server_default is not None
