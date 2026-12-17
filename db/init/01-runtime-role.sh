@@ -3,6 +3,7 @@ set -eu
 
 : "${APP_DB_USER:?APP_DB_USER is required}"
 : "${APP_DB_PASSWORD:?APP_DB_PASSWORD is required}"
+[ "$APP_DB_USER" = "youtube_app" ] || { echo "APP_DB_USER must be youtube_app for migration 0006" >&2; exit 1; }
 
 psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
   --set=ON_ERROR_STOP=1 \
