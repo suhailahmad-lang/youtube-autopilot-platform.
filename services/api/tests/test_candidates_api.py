@@ -29,7 +29,7 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
     )
     get_settings.cache_clear()
 
-    from app import auth, main
+    from app import auth, content_calendar_api, main
     from app.db.session import get_db_session
 
     engine = create_engine(
@@ -70,6 +70,7 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
 
     main.app.dependency_overrides[get_db_session] = override_db
     main.app.dependency_overrides[auth.get_current_user] = lambda: owner
+    monkeypatch.setattr(content_calendar_api, "set_owner_context", lambda _db, _owner: None)
     try:
         with TestClient(main.app) as client:
             created = client.post(
@@ -158,6 +159,25 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
             assert job_detail.json()["state"] == PublishJobState.QUEUED.value
             assert client.get(f"/publish-jobs/{uuid4()}").status_code == 404
 
+            rescheduled_at = scheduled_at + timedelta(days=1)
+            rescheduled = client.patch(
+                f"/channels/{channel_id}/calendar/events/{calendar_event_id}",
+                json={"scheduled_at": rescheduled_at.isoformat()},
+            )
+            assert rescheduled.status_code == 200
+            assert rescheduled.json()["status"] == "scheduled"
+            updated_job = client.get(f"/publish-jobs/{publish_job_id}")
+            assert updated_job.status_code == 200
+            assert datetime.fromisoformat(updated_job.json()["scheduled_at"]).replace(tzinfo=timezone.utc) == rescheduled_at
+
+            cancelled_event = client.delete(
+                f"/channels/{channel_id}/calendar/events/{calendar_event_id}"
+            )
+            assert cancelled_event.status_code == 200
+            assert cancelled_event.json()["status"] == "cancelled"
+            cancelled_job = client.get(f"/publish-jobs/{publish_job_id}")
+            assert cancelled_job.json()["state"] == PublishJobState.CANCELLED.value
+
             with factory() as session:
                 approval = session.scalar(
                     select(ReleaseApprovalRecord).where(ReleaseApprovalRecord.decision == "approved")
@@ -168,10 +188,10 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
                 assert str(publish_job.candidate_id) == revised_candidate["id"]
                 assert publish_job.candidate_version == revised_candidate["version"]
                 assert publish_job.content_sha256 == revised_candidate["content_sha256"]
-            assert publish_job.scheduled_at.replace(tzinfo=timezone.utc) == scheduled_at
+            assert publish_job.scheduled_at.replace(tzinfo=timezone.utc) == rescheduled_at
             linked_event = session.get(CalendarEventRecord, calendar_event_id)
             assert linked_event is not None
-            assert linked_event.status == "scheduled"
+            assert linked_event.status == "cancelled"
             assert str(linked_event.publish_job_id) == str(publish_job.id)
                 assert approval is not None
                 assert approval.candidate_version == revised_candidate["version"]
