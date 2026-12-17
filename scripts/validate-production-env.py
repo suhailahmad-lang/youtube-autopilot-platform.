@@ -81,7 +81,11 @@ def main() -> int:
     encryption_key = env.get("YOUTUBE_TOKEN_ENCRYPTION_KEY", "")
     if encryption_key:
         try:
-            decoded = base64.b64decode(\n                encryption_key + "=" * (-len(encryption_key) % 4),\n                altchars=b"-_",\n                validate=True,\n            )
+            decoded = base64.b64decode(
+                encryption_key + "=" * (-len(encryption_key) % 4),
+                altchars=b"-_",
+                validate=True,
+            )
             if len(decoded) != 32:
                 errors.append("YOUTUBE_TOKEN_ENCRYPTION_KEY must decode to exactly 32 bytes")
         except (ValueError, base64.binascii.Error):
