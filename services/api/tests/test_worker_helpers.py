@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.publish_queue import PublishJobNotReadyError
 from app.worker import resolve_media_path, retry_delay_seconds, verify_media_integrity
 
 
@@ -55,7 +56,7 @@ def test_verify_media_integrity_rejects_changed_bytes(tmp_path: Path) -> None:
     media = tmp_path / "asset.mp4"
     media.write_bytes(b"changed video bytes")
     candidate = SimpleNamespace(metadata_json={"media_sha256": "0" * 64})
-    with pytest.raises(Exception, match="do not match"):
+    with pytest.raises(PublishJobNotReadyError, match="do not match"):
         verify_media_integrity(media, candidate)
 
 
@@ -63,5 +64,5 @@ def test_verify_media_integrity_requires_digest(tmp_path: Path) -> None:
     media = tmp_path / "asset.mp4"
     media.write_bytes(b"video")
     candidate = SimpleNamespace(metadata_json={})
-    with pytest.raises(Exception, match="missing"):
+    with pytest.raises(PublishJobNotReadyError, match="missing"):
         verify_media_integrity(media, candidate)
