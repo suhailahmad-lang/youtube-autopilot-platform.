@@ -36,8 +36,8 @@ class Settings(BaseSettings):
     @field_validator("youtube_token_encryption_key")
     @classmethod
     def validate_youtube_encryption_key(cls, value: SecretStr | None) -> SecretStr | None:
-        if value is None:
-            return value
+        if value is None or not value.get_secret_value():
+            return None
         try:
             decoded = base64.urlsafe_b64decode(value.get_secret_value().encode("ascii"))
         except (ValueError, UnicodeEncodeError) as exc:
