@@ -421,7 +421,7 @@ class CalendarBulkEventCreate(BaseModel):
 
 
 class CalendarBulkCreate(BaseModel):
-    events: list[CalendarBulkEventCreate] = Field(min_length=1, max_length=100)
+    events: list[CalendarBulkEventCreate] = Field(min_length=1, max_length=500)
 
 
 @portfolio_calendar_router.post("/events/bulk", response_model=list[PortfolioCalendarEventResponse], status_code=201)
