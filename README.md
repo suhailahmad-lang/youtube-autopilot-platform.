@@ -1,0 +1,34 @@
+# YouTube Autopilot Platform
+
+A multi-channel YouTube operations platform designed around durable workflows, isolated channel workspaces, human approval, and measurable production quality.
+
+## Product boundary
+
+- Supports multiple independently configured channels and both Shorts and long-form production workflows.
+- Keeps research, planning, asset production, quality checks, and analytics as explicit workflow stages.
+- **Public publishing is approval-gated.** A video cannot be uploaded or scheduled for public release until an authorized owner approves that exact release candidate.
+- Provider credentials and secrets are supplied at deployment time. Never commit them to this repository.
+- External AI, media, storage, and YouTube integrations are adapters; provider quotas, costs, and availability remain real operational constraints.
+
+## Architecture
+
+- API: Python, FastAPI, Pydantic settings.
+- Persistence: PostgreSQL; migrations are managed separately from application startup.
+- Background execution: durable workflow orchestration (Temporal integration planned) with idempotent activities.
+- Media: FFmpeg workers and S3-compatible object storage.
+- Web application: Next.js/TypeScript (separate application package to be added).
+- Integrations: YouTube Data API and Analytics API behind replaceable adapters.
+
+## Repository status
+
+This is the initial engineering foundation, not a deployed or fully operational service. No cloud resources have been provisioned, no credentials have been configured, and no videos are published by this repository yet. Build and deployment status will be documented as real capabilities are added.
+
+## Local API development
+
+1. Use Python 3.12 or newer.
+2. Copy `.env.example` to `.env` and set a strong local `APP_SECRET_KEY`.
+3. Install dependencies with `pip install -e '.[dev]'`.
+4. Run `uvicorn app.main:app --reload --app-dir services/api`.
+5. Run tests with `pytest`.
+
+Do not expose the development server to the public internet. Production deployments require TLS, managed secrets, a persistent database, object storage, backups, monitoring, and an explicit release process.
