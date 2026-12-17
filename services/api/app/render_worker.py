@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from pathlib import Path
@@ -201,12 +202,13 @@ def process_one_job() -> bool:
         # Claim atomically; only one worker can move a queued job into rendering.
         # SECURITY DEFINER function claims across owners without granting BYPASSRLS.
         claimed = db.execute(
-            text("SELECT id, owner_id, channel_id, script_snapshot_json FROM claim_next_production_job()")
+            text("SELECT id, owner_id, channel_id, script_snapshot_json, render_attempt_count FROM claim_next_production_job()")
         ).mappings().first()
         if claimed is None:
             db.rollback()
             return False
         job_id, owner_id, channel_id = claimed["id"], claimed["owner_id"], claimed["channel_id"]
+        render_attempt_count = int(claimed["render_attempt_count"])
         _set_owner_context(db, owner_id)
         snapshot = dict(claimed["script_snapshot_json"] or {})
         db.commit()
@@ -289,14 +291,24 @@ def process_one_job() -> bool:
                 ).with_for_update()
             )
             if current is not None:
-                current.status = "failed"
                 current.error_message = f"{type(exc).__name__}: {exc}"[:2000]
+                retryable = render_attempt_count < 3
+                current.status = "queued" if retryable else "failed"
+                current.retry_after = (
+                    datetime.now(timezone.utc) + timedelta(seconds=min(1800, 60 * (2 ** max(0, render_attempt_count - 1))))
+                    if retryable else None
+                )
                 db.add(AuditEvent(
                     owner_id=owner_id, channel_id=channel_id,
                     actor_id=f"render-worker:{os.getenv('WORKER_ID', 'local')}",
-                    action="production_render.failed",
+                    action="production_render.retry_scheduled" if retryable else "production_render.failed",
                     resource_type="production_job", resource_id=str(job_id),
-                    details_json={"error": current.error_message},
+                    details_json={
+                        "error": current.error_message,
+                        "attempt": render_attempt_count,
+                        "max_attempts": 3,
+                        "retry_after": current.retry_after.isoformat() if current.retry_after else None,
+                    },
                 ))
                 db.commit()
         logger.exception("Rendering failed for production job %s", job_id)
