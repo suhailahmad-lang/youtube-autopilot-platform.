@@ -9,7 +9,7 @@ os.environ.setdefault(
     "postgresql+psycopg://test:test@127.0.0.1:5432/test_database",
 )
 
-from app.youtube_analytics import normalize_report_rows
+from app.youtube_analytics import normalize_report_rows  # noqa: E402
 
 
 def _report(rows):
