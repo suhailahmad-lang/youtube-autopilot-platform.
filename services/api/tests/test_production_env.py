@@ -15,6 +15,13 @@ def valid_environment() -> dict[str, str]:
         "WORKER_DB_PASSWORD": "worker-password-that-is-long-enough-2026",
         "APP_SECRET_KEY": "s" * 48,
         "CORS_ORIGINS": "https://app.example.test",
+        "WEB_APP_URL": "https://app.example.test",
+        "SMTP_HOST": "smtp.mail-provider.test",
+        "SMTP_PORT": "587",
+        "SMTP_USERNAME": "mailer-user",
+        "SMTP_PASSWORD": "mailer-secret",
+        "SMTP_FROM_EMAIL": "no-reply@mail-provider.test",
+        "SMTP_USE_STARTTLS": "true",
         "GOOGLE_OAUTH_CLIENT_ID": "client-id.apps.googleusercontent.com",
         "GOOGLE_OAUTH_CLIENT_SECRET": "google-secret-value",
         "GOOGLE_OAUTH_REDIRECT_URI": "https://api.example.test/integrations/youtube/callback",
@@ -107,3 +114,20 @@ def test_standard_base64_alphabet_is_rejected(tmp_path: Path) -> None:
     result = run_validator(tmp_path, values)
     assert result.returncode == 1
     assert "URL-safe base64" in result.stdout
+
+
+
+def test_production_smtp_requires_tls(tmp_path: Path) -> None:
+    values = valid_environment()
+    values["SMTP_USE_STARTTLS"] = "false"
+    result = run_validator(tmp_path, values)
+    assert result.returncode == 1
+    assert "Production SMTP must use" in result.stdout
+
+
+def test_smtp_credentials_must_be_paired(tmp_path: Path) -> None:
+    values = valid_environment()
+    values["SMTP_PASSWORD"] = ""
+    result = run_validator(tmp_path, values)
+    assert result.returncode == 1
+    assert "SMTP_USERNAME and SMTP_PASSWORD" in result.stdout
