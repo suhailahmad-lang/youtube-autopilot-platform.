@@ -171,6 +171,30 @@ def test_calendar_event_crud_is_owner_scoped_and_never_creates_publish_jobs(monk
             ]})
             assert duplicate_batch.status_code == 422
 
+
+            atomic_conflict = client.post("/calendar/events/bulk", json={"events": [
+                {
+                    "channel_id": str(second_channel_id),
+                    "scheduled_at": "2026-12-26T17:00:00+05:30",
+                    "timezone": "Asia/Kolkata",
+                    "working_title": "Would otherwise be created",
+                    "pillar": "General",
+                    "format": "short",
+                },
+                {
+                    "channel_id": str(channel_id),
+                    "scheduled_at": "2026-12-20T17:00:00+05:30",
+                    "timezone": "Asia/Kolkata",
+                    "working_title": "Conflicts with existing event",
+                    "pillar": "General",
+                    "format": "short",
+                },
+            ]})
+            assert atomic_conflict.status_code == 409
+            second_channel_events = client.get(f"/channels/{second_channel_id}/calendar/events")
+            assert second_channel_events.status_code == 200
+            assert all(item["working_title"] != "Would otherwise be created" for item in second_channel_events.json())
+
             # Calendar events never create publishing jobs; publishing is approval-gated elsewhere.
     finally:
         main.app.dependency_overrides.clear()
