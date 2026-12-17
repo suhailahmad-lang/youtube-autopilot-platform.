@@ -17,6 +17,14 @@ from app.youtube_analytics import build_analytics_insights
 logger = logging.getLogger("youtube_autopilot.automation")
 
 
+def _release_paused_schedule_lease(schedule) -> bool:
+    """Release a claimed schedule after a user pauses it during research."""
+    if schedule is None or schedule.enabled:
+        return False
+    schedule.lease_expires_at = None
+    return True
+
+
 def _brief_json(brief) -> dict:
     return {
         "sequence": brief.sequence, "pillar": brief.pillar,
@@ -81,11 +89,10 @@ def process_due_schedules() -> int:
                 if schedule is None:
                     db.rollback()
                     continue
-                if not schedule.enabled:
+                if _release_paused_schedule_lease(schedule):
                     # A user may pause automation while external research is in
                     # progress. Release this worker's lease so a later re-enable
                     # does not wait for the lease timeout.
-                    schedule.lease_expires_at = None
                     db.commit()
                     continue
                 briefs = [_brief_json(item) for item in build_content_briefs(strategy, count=plan_count)]
