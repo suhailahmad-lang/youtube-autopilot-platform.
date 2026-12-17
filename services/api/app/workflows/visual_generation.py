@@ -83,3 +83,6 @@ def generate_thumbnail_image(
         destination=destination,
         image_size="1536x1024",
     )
+    if not destination.read_bytes().startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        destination.unlink(missing_ok=True)
+        raise VisualGenerationError("Thumbnail provider must return PNG artwork")
