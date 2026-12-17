@@ -61,7 +61,7 @@ def main() -> int:
         "VISUAL_PROVIDER_API_KEY",
         "VISUAL_PROVIDER_MODEL",
     )
-    placeholders = ("replace-with-", "example.com", "your-", "change-me")
+    placeholders = ("replace-with-", "example.com", ".example.net", ".example.org", "your-", "change-me")
     for key in required:
         value = env.get(key, "").strip()
         if not value:
@@ -81,7 +81,7 @@ def main() -> int:
     encryption_key = env.get("YOUTUBE_TOKEN_ENCRYPTION_KEY", "")
     if encryption_key:
         try:
-            decoded = base64.urlsafe_b64decode(encryption_key + "=" * (-len(encryption_key) % 4))
+            decoded = base64.b64decode(\n                encryption_key + "=" * (-len(encryption_key) % 4),\n                altchars=b"-_",\n                validate=True,\n            )
             if len(decoded) != 32:
                 errors.append("YOUTUBE_TOKEN_ENCRYPTION_KEY must decode to exactly 32 bytes")
         except (ValueError, base64.binascii.Error):
