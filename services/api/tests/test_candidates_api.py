@@ -1,7 +1,7 @@
 from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -277,7 +277,7 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
 
             with factory() as session:
                 reconciled_job = session.get(PublishJobRecord, publish_job_id)
-                reconciled_candidate = session.get(VideoCandidateRecord, revised_candidate["id"])
+                reconciled_candidate = session.get(VideoCandidateRecord, UUID(revised_candidate["id"]))
                 assert reconciled_job.state is PublishJobState.SUCCEEDED
                 assert reconciled_candidate.state is CandidateState.PUBLISHED
                 actions = session.scalars(
