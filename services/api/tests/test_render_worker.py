@@ -41,6 +41,9 @@ def test_estimated_srt_assigns_scene_cues_by_word_weight() -> None:
     assert "00:00:04,000 --> 00:00:12,000" in result
     assert "one two" in result
     assert "three four five six" in result
+    assert result.count("\n") >= 5
+    assert "\\n" not in result
+    assert result.startswith("1\n00:00:00,000")
 
 
 def test_estimated_srt_rejects_invalid_duration() -> None:
