@@ -121,6 +121,7 @@ class MediaUploadResponse(BaseModel):
     media_object_key: str
     content_type: str
     size_bytes: int
+    media_sha256: str
 
 
 @router.post(
