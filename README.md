@@ -64,13 +64,14 @@ The API now includes:
 - `POST /auth/register` to create an account (minimum 12-character password).
 - `POST /auth/login` to obtain a short-lived signed bearer token.
 - `GET /auth/me` to retrieve the authenticated account.
+- `POST /auth/password-reset/request` and `POST /auth/password-reset/confirm` for generic-response, one-time, expiring password resets.
 - Argon2id password hashing; plaintext passwords are never persisted.
 - Atomic PostgreSQL-backed login throttling: 10 attempts per normalized email and 30 attempts per client IP in a 15-minute window; registration is limited to 5 attempts per client IP per hour. Throttle identifiers are HMACed and stale buckets are pruned. Forwarded client addresses are honored only when the immediate peer matches an explicitly configured `TRUSTED_PROXY_IPS` IP/CIDR; otherwise the socket peer is used.
 - Owner identity is derived from the signed token before setting PostgreSQL's transaction-local RLS context.
 
 Apply `services/api/migrations/0002_authentication.sql` after the initial schema migration. Set a unique random `APP_SECRET_KEY` of at least 32 bytes and keep it in the deployment secret manager, never in Git.
 
-This is the authentication foundation, not a complete public account-security program yet. Before internet-facing launch, add email verification, password reset, refresh-token rotation/revocation, and managed secret/key custody. Login throttling is implemented in migration `0024_login_attempt_throttling.sql`; apply it with the ordered migration runner. Separate non-superuser `youtube_api` and `youtube_worker` roles are provisioned by the deployment bootstrap and receive different table privileges. The API must be deployed behind TLS and an abuse-protection layer.
+Password reset uses 256-bit random bearer tokens, stores only SHA-256 digests, expires tokens after a configurable 30 minutes, invalidates older active links, and atomically consumes each token once. Requests are rate-limited by client IP and return the same response for known and unknown addresses. Email is delivered through configured SMTP with STARTTLS or implicit TLS; failures never expose tokens in API responses or logs. Configure `WEB_APP_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, and optionally paired `SMTP_USERNAME`/`SMTP_PASSWORD`. Migration `0025_password_reset_tokens.sql` creates the token store; apply all migrations through 0025 with the ordered migration runner. Email verification, refresh-token rotation/revocation, and managed secret/key custody remain outstanding. Separate non-superuser `youtube_api` and `youtube_worker` roles are provisioned by the deployment bootstrap and receive different table privileges. The API must be deployed behind TLS and an abuse-protection layer.
 
 ## YouTube OAuth connection
 
