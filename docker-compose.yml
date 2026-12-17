@@ -68,6 +68,28 @@ services:
       db:
         condition: service_healthy
 
+  render-worker:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    command: ["python", "-m", "app.render_worker"]
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Set APP_SECRET_KEY}
+      DATABASE_URL: postgresql+psycopg://youtube_worker:${WORKER_DB_PASSWORD}@db:5432/${POSTGRES_DB:-youtube_autopilot}
+      MEDIA_STORAGE_ROOT: /var/lib/youtube-autopilot/media
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-5}
+      TTS_PROVIDER_BASE_URL: ${TTS_PROVIDER_BASE_URL:-}
+      TTS_PROVIDER_API_KEY: ${TTS_PROVIDER_API_KEY:-}
+      TTS_PROVIDER_MODEL: ${TTS_PROVIDER_MODEL:-}
+      TTS_PROVIDER_VOICE: ${TTS_PROVIDER_VOICE:-}
+    volumes:
+      - media_data:/var/lib/youtube-autopilot/media
+    depends_on:
+      db:
+        condition: service_healthy
+
   web:
     build:
       context: .
