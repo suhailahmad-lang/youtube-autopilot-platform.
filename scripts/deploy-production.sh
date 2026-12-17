@@ -12,10 +12,12 @@ compose() {
   docker compose --env-file "$ENV_FILE" "$@"
 }
 
-echo "[1/5] Validate Compose configuration"
+echo "[1/6] Validate production secrets and endpoints"
+python3 scripts/validate-production-env.py "$ENV_FILE"
+echo "[2/6] Validate Compose configuration"
 compose config --quiet
 
-echo "[2/5] Start PostgreSQL"
+echo "[3/6] Start PostgreSQL"
 compose up -d db
 attempt=0
 until compose exec -T db sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; do
@@ -27,13 +29,13 @@ until compose exec -T db sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
   sleep 2
 done
 
-echo "[3/5] Apply pending database migrations as administrator"
+echo "[4/6] Apply pending database migrations as administrator"
 compose --profile ops run --rm migrate
 
-echo "[4/5] Build and start application services"
+echo "[5/6] Build and start application services"
 compose up -d --build api worker render-worker web
 
-echo "[5/5] Verify API, web, and worker containers"
+echo "[6/6] Verify API, web, and worker containers"
 attempt=0
 until compose exec -T api python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)" >/dev/null 2>&1; do
   attempt=$((attempt + 1))
