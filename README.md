@@ -5,7 +5,7 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 ## Product boundary
 
 - Supports multiple independently configured channels and both Shorts and long-form production workflows.
-- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics. Strategy-based planning and AI script drafts are implemented; live research, analytics automation, and full production-grade visual editing remain in progress.
+- Target workflow includes research, planning, asset production, quality checks, publishing, and analytics. Strategy-based planning, AI script drafts, on-demand source-linked YouTube topic research, and analytics ingestion are implemented; scheduled research, performance feedback automation, and full production-grade visual editing remain in progress.
 - **Public publishing is approval-gated.** A video cannot be uploaded or scheduled for public release until an authorized owner approves that exact release candidate.
 - Provider credentials and secrets are supplied at deployment time. Never commit them to this repository.
 - External AI, media, storage, and YouTube integrations are adapters; provider quotas, costs, and availability remain real operational constraints.
@@ -17,7 +17,7 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 - Background execution: PostgreSQL publishing outbox plus a separate rendering worker with atomic claims; stronger provider-side idempotency/reconciliation remains in progress.
 - Media: authenticated streaming ingestion, private shared volume, signed review playback, provider-backed narration and scene-image adapters, and an FFmpeg H.264 render worker. S3-compatible object storage remains planned.
 - Web application: responsive Next.js/TypeScript dashboard, statically exported for container hosting and Android packaging.
-- Integrations: Google OAuth and YouTube Data API resumable upload adapter; YouTube Analytics API integration remains planned.
+- Integrations: Google OAuth, YouTube Data API topic research and resumable upload adapters, plus YouTube Analytics API ingestion. Topic research requires `YOUTUBE_DATA_API_KEY` in the API environment.
 
 ## Repository status
 
@@ -97,6 +97,10 @@ The repository now includes `python -m app.worker` and a resumable YouTube Data 
 
 Migration 0005 adds an atomic `public.claim_next_publish_job(worker_id, lease_seconds)` PostgreSQL function using `FOR UPDATE SKIP LOCKED`, bounded leases, and stale-lease recovery. Provision separate non-owner, non-superuser roles `youtube_api` and `youtube_worker` before applying migration 0006. The API role can create/read jobs but cannot update their processing state; only the worker role can claim and update jobs. The worker role receives only the context-read, state-update, audit-insert, and claim-function privileges it needs. Neither role owns application tables; only the migration/database owner should own the claim function. The worker sets the claimed job's owner context before loading tenant data and re-validates the exact approval before upload.
 
+
+## Evidence-backed topic research
+
+The owner-authenticated `POST /channels/{channel_id}/topic-research` endpoint searches recent public YouTube videos for the channel niche, joins public view/like/comment counts, and ranks results by views per day. The dashboard exposes the research action in the channel strategy area and links each evidence item to its original video. These are discovery signals, not guaranteed trends or forecasts; the system does not fabricate results when the API key is missing. Configure `YOUTUBE_DATA_API_KEY` in the API environment, enable the YouTube Data API v3 in Google Cloud, and monitor its quota. The endpoint currently uses a 30-day lookback and India region.
 
 ## Channel strategy profiles
 
