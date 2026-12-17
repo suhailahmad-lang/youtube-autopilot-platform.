@@ -18,7 +18,7 @@ compose config --quiet
 echo "[2/5] Start PostgreSQL"
 compose up -d db
 attempt=0
-until compose exec -T db pg_isready -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-youtube_autopilot}" >/dev/null 2>&1; do
+until compose exec -T db sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; do
   attempt=$((attempt + 1))
   if [ "$attempt" -ge 30 ]; then
     echo "PostgreSQL did not become ready." >&2
