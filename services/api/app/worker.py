@@ -355,7 +355,8 @@ def main() -> None:
             processed = process_one_job(worker_id)
         except Exception:
             logger.exception("Unexpected worker loop failure")
-            processed = True
+            time.sleep(settings.worker_poll_seconds)
+            continue
         if not processed:
             time.sleep(settings.worker_poll_seconds)
 
