@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
 from app.config import get_settings
-from app.db.models import AuditEvent, Channel, ChannelProfile
+from app.db.models import AuditEvent, Channel, ChannelProfile, ScriptDraftRecord
 from app.db.session import get_db_session
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
 from app.workflows.script_generation import ScriptGenerationError, generate_video_script
@@ -184,6 +184,8 @@ def create_channel_content_plan(
 
 
 class GeneratedScriptResponse(BaseModel):
+    id: UUID
+    status: str
     title: str
     description: str
     opening_hook: str
@@ -191,6 +193,20 @@ class GeneratedScriptResponse(BaseModel):
     scenes: list[dict]
     tags: list[str]
     fact_check_items: list[str]
+
+
+class ScriptDraftReview(BaseModel):
+    decision: Literal["approved", "changes_requested", "rejected"]
+    note: str | None = Field(default=None, max_length=5000)
+
+
+class ScriptDraftListItem(BaseModel):
+    id: UUID
+    channel_id: UUID
+    status: str
+    script: dict
+    review_note: str | None
+    created_at: str
 
 
 @router.post("/{channel_id}/generate-script", response_model=GeneratedScriptResponse)
@@ -239,4 +255,95 @@ def generate_channel_script(
             status_code=502,
             detail="AI provider did not return a valid script; no draft was saved",
         ) from None
-    return GeneratedScriptResponse(**script)
+    draft = ScriptDraftRecord(
+        owner_id=user.id,
+        channel_id=channel_id,
+        status="pending_review",
+        brief_json=brief.model_dump(),
+        script_json=script,
+    )
+    db.add(draft)
+    db.add(
+        AuditEvent(
+            owner_id=user.id,
+            channel_id=channel_id,
+            actor_id=str(user.id),
+            action="script_draft.generated",
+            resource_type="script_draft",
+            resource_id=str(draft.id),
+            details_json={"status": "pending_review", "format": brief.format},
+        )
+    )
+    db.commit()
+    db.refresh(draft)
+    return GeneratedScriptResponse(id=draft.id, status=draft.status, **script)
+
+
+@router.get("/{channel_id}/script-drafts", response_model=list[ScriptDraftListItem])
+def list_script_drafts(
+    channel_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> list[ScriptDraftListItem]:
+    _channel_or_404(db, channel_id, user.id)
+    drafts = db.scalars(
+        select(ScriptDraftRecord)
+        .where(ScriptDraftRecord.channel_id == channel_id, ScriptDraftRecord.owner_id == user.id)
+        .order_by(ScriptDraftRecord.created_at.desc())
+    ).all()
+    return [
+        ScriptDraftListItem(
+            id=draft.id,
+            channel_id=draft.channel_id,
+            status=draft.status,
+            script=draft.script_json,
+            review_note=draft.review_note,
+            created_at=draft.created_at.isoformat(),
+        )
+        for draft in drafts
+    ]
+
+
+@router.post("/{channel_id}/script-drafts/{draft_id}/review", response_model=ScriptDraftListItem)
+def review_script_draft(
+    channel_id: UUID,
+    draft_id: UUID,
+    payload: ScriptDraftReview,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> ScriptDraftListItem:
+    _channel_or_404(db, channel_id, user.id)
+    draft = db.scalar(
+        select(ScriptDraftRecord).where(
+            ScriptDraftRecord.id == draft_id,
+            ScriptDraftRecord.channel_id == channel_id,
+            ScriptDraftRecord.owner_id == user.id,
+        ).with_for_update()
+    )
+    if draft is None:
+        raise HTTPException(status_code=404, detail="Script draft not found")
+    if draft.status != "pending_review":
+        raise HTTPException(status_code=409, detail="Only pending script drafts can be reviewed")
+    draft.status = payload.decision
+    draft.review_note = payload.note
+    db.add(
+        AuditEvent(
+            owner_id=user.id,
+            channel_id=channel_id,
+            actor_id=str(user.id),
+            action=f"script_draft.{payload.decision}",
+            resource_type="script_draft",
+            resource_id=str(draft.id),
+            details_json={"note": payload.note},
+        )
+    )
+    db.commit()
+    db.refresh(draft)
+    return ScriptDraftListItem(
+        id=draft.id,
+        channel_id=draft.channel_id,
+        status=draft.status,
+        script=draft.script_json,
+        review_note=draft.review_note,
+        created_at=draft.created_at.isoformat(),
+    )
