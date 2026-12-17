@@ -132,7 +132,14 @@ class CalendarEventRecord(Base, TimestampMixin):
     """Persisted editorial slot; never itself authorizes a YouTube upload."""
     __tablename__ = "calendar_events"
     __table_args__ = (
-        UniqueConstraint("channel_id", "scheduled_at", name="uq_calendar_channel_scheduled_at"),
+        Index(
+            "uq_calendar_channel_scheduled_at_active",
+            "channel_id",
+            "scheduled_at",
+            unique=True,
+            postgresql_where=text("status = 'planned'"),
+            sqlite_where=text("status = 'planned'"),
+        ),
         Index("ix_calendar_events_owner_schedule", "owner_id", "scheduled_at"),
         Index("ix_calendar_events_channel_schedule", "channel_id", "scheduled_at"),
     )
