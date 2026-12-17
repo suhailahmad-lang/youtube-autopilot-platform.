@@ -129,6 +129,26 @@ def test_channel_strategy_profile_is_owner_scoped(monkeypatch) -> None:
             assert jobs.json()[0]["status"] == "queued"
             assert jobs.json()[0]["script_snapshot"] == script_payload
 
+            # A final-video change request must not return the unchanged render to review.
+            with factory() as session:
+                production = session.query(ProductionJobRecord).filter_by(channel_id=channel_id).one()
+                production.status = "awaiting_video_review"
+                production.output_media_object_key = "missing-old-render.mp4"
+                production.render_attempt_count = 2
+                session.commit()
+                production_id = production.id
+            change_requested = client.post(
+                f"/channels/{channel_id}/production-jobs/{production_id}/video-review",
+                json={"decision": "changes_requested", "note": "Clarify the lunar phase explanation."},
+            )
+            assert change_requested.status_code == 200
+            assert change_requested.json()["status"] == "revision_requested"
+            with factory() as session:
+                production = session.get(ProductionJobRecord, production_id)
+                assert production is not None
+                assert production.status == "revision_requested"
+                assert production.output_media_object_key == "missing-old-render.mp4"
+
             duplicate_review = client.post(
                 f"/channels/{channel_id}/script-drafts/{draft_id}/review",
                 json={"decision": "approved"},
