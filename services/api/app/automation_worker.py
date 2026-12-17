@@ -78,8 +78,15 @@ def process_due_schedules() -> int:
                     ChannelAutomationSchedule.id == schedule_id,
                     ChannelAutomationSchedule.owner_id == owner_id,
                 ).with_for_update())
-                if schedule is None or not schedule.enabled:
+                if schedule is None:
                     db.rollback()
+                    continue
+                if not schedule.enabled:
+                    # A user may pause automation while external research is in
+                    # progress. Release this worker's lease so a later re-enable
+                    # does not wait for the lease timeout.
+                    schedule.lease_expires_at = None
+                    db.commit()
                     continue
                 briefs = [_brief_json(item) for item in build_content_briefs(strategy, count=plan_count)]
                 analytics_end = date.today() - timedelta(days=2)
