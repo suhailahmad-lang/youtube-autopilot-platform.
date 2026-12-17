@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
+from app.config import get_settings
 from app.db.models import AuditEvent, Channel, ChannelProfile
 from app.db.session import get_db_session
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
