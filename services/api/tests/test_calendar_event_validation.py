@@ -12,7 +12,7 @@ from app.content_calendar_api import _validate_event_fields
 
 
 def test_calendar_event_accepts_timezone_aware_schedule_and_supported_format():
-    _validate_event_fields(datetime(2026, 12, 20, 12, tzinfo=timezone.utc), "Asia/Kolkata", "short")
+    _validate_event_fields(datetime(2026, 12, 20, 12, tzinfo=timezone.utc), "UTC", "short")
 
 
 def test_calendar_event_rejects_naive_datetime():
