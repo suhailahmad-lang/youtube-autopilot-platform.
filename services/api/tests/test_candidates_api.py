@@ -1,0 +1,131 @@
+from collections.abc import Generator
+from types import SimpleNamespace
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.config import get_settings
+from app.db.models import (
+    AuditEvent,
+    CandidateState,
+    Channel,
+    ReleaseApprovalRecord,
+    VideoCandidateRecord,
+)
+
+
+def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monkeypatch) -> None:
+    monkeypatch.setenv("APP_SECRET_KEY", "test-only-secret-not-used-for-production")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://test:test@127.0.0.1:5432/test_database",
+    )
+    get_settings.cache_clear()
+
+    from app import auth, main
+    from app.db.session import get_db_session
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Channel.__table__.create(engine)
+    VideoCandidateRecord.__table__.create(engine)
+    ReleaseApprovalRecord.__table__.create(engine)
+    AuditEvent.__table__.create(engine)
+    factory = sessionmaker(bind=engine, class_=Session)
+    owner_id = uuid4()
+    other_owner_id = uuid4()
+    owner = SimpleNamespace(id=owner_id)
+
+    with factory() as session:
+        channel = Channel(
+            owner_id=owner_id,
+            youtube_channel_id="UC-owner",
+            display_name="Owner Channel",
+        )
+        other_channel = Channel(
+            owner_id=other_owner_id,
+            youtube_channel_id="UC-other",
+            display_name="Other Channel",
+        )
+        session.add_all([channel, other_channel])
+        session.commit()
+        channel_id = channel.id
+        other_channel_id = other_channel.id
+
+    def override_db() -> Generator[Session, None, None]:
+        with factory() as session:
+            yield session
+
+    main.app.dependency_overrides[get_db_session] = override_db
+    main.app.dependency_overrides[auth.get_current_user] = lambda: owner
+    try:
+        with TestClient(main.app) as client:
+            created = client.post(
+                f"/channels/{channel_id}/candidates",
+                json={
+                    "video_format": "short",
+                    "title": "A reviewed video",
+                    "description": "A test description",
+                    "media_object_key": "media/owner/video-001.mp4",
+                    "metadata_json": {"language": "en", "tags": ["test"]},
+                },
+            )
+            assert created.status_code == 201
+            candidate = created.json()
+            assert candidate["state"] == CandidateState.DRAFT.value
+            assert len(candidate["content_sha256"]) == 64
+
+            listed = client.get(f"/channels/{channel_id}/candidates")
+            assert listed.status_code == 200
+            assert [item["id"] for item in listed.json()] == [candidate["id"]]
+
+            submitted = client.post(f"/candidates/{candidate['id']}/submit")
+            assert submitted.status_code == 200
+            assert submitted.json()["state"] == CandidateState.IN_REVIEW.value
+
+            reviewed = client.post(
+                f"/candidates/{candidate['id']}/review",
+                json={"decision": "approved", "note": "Reviewed and approved"},
+            )
+            assert reviewed.status_code == 200
+            assert reviewed.json()["state"] == CandidateState.APPROVED.value
+
+            with factory() as session:
+                approval = session.scalar(select(ReleaseApprovalRecord))
+                assert approval is not None
+                assert approval.candidate_version == candidate["version"]
+                assert approval.content_sha256 == candidate["content_sha256"]
+                assert approval.reviewer_owner_id == owner_id
+                assert approval.decision == "approved"
+                assert session.scalar(select(AuditEvent).where(
+                    AuditEvent.action == "candidate.approved"
+                )) is not None
+
+            duplicate_review = client.post(
+                f"/candidates/{candidate['id']}/review",
+                json={"decision": "approved"},
+            )
+            assert duplicate_review.status_code == 409
+
+            foreign_channel = client.post(
+                f"/channels/{other_channel_id}/candidates",
+                json={
+                    "video_format": "long_form",
+                    "title": "Not yours",
+                    "media_object_key": "media/other/video.mp4",
+                },
+            )
+            assert foreign_channel.status_code == 404
+
+            foreign_candidate = client.get(f"/candidates/{uuid4()}")
+            assert foreign_candidate.status_code == 404
+    finally:
+        main.app.dependency_overrides.clear()
+        engine.dispose()
+        get_settings.cache_clear()
