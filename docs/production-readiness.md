@@ -27,7 +27,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Provision server infrastructure, DNS, TLS reverse proxy, persistent PostgreSQL storage, monitoring, and alerting; configure and verify either persistent filesystem media or a private S3-compatible bucket.
 - [ ] Set unique production secrets and provider credentials outside Git.
 - [ ] Register the exact Google OAuth redirect URI and configure YouTube Data API access.
-- [ ] Apply database migrations 0001–0022 to a real PostgreSQL database as its administrator.
+- [ ] Apply database migrations 0001–0023 to a real PostgreSQL database as its administrator.
 - [ ] Verify database roles, RLS policies, grants, and claim/recovery functions against PostgreSQL; CI API tests do not replace this verification.
 - [ ] Verify the API, publishing worker, render worker, and automation worker start and remain healthy against the deployed database and persistent media volume.
 - [ ] Configure the reverse proxy to stream large request bodies and permit the configured upload size.
