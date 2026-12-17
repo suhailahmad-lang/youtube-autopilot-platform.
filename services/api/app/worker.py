@@ -27,7 +27,6 @@ from app.db.models import (
     PublishJobState,
     VideoCandidateRecord,
 )
-from app.db.session import SessionFactory
 from app.publish_queue import (
     PublishJobNotReadyError,
     claim_next_publish_job,
@@ -40,7 +39,7 @@ from app.youtube_upload import (
     upload_video_resumable,
 )
 
-logger = logging.getLogger("youtube_autopilot.worker")
+logger = logging.getLogger("youtube_autopilot.worker")\n\n\ndef _session_factory():\n    # Keep helper imports usable without loading runtime database settings.\n    from app.db.session import SessionFactory\n\n    return SessionFactory
 
 
 def resolve_media_path(storage_root: str | Path, object_key: str) -> Path:
@@ -84,7 +83,7 @@ def _record_failure(
     settings = get_settings()
     now = datetime.now(timezone.utc)
     terminal = permanent or attempt_count >= settings.publish_max_attempts
-    with SessionFactory() as db:
+    with _session_factory() as db:
         from app.db.session import set_owner_context
 
         set_owner_context(db, owner_id)
