@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
-from app.db.models import Channel, YoutubeOAuthState
+from app.db.models import AuditEvent, Channel, YoutubeOAuthState
 
 
 class FakeResponse:
@@ -91,6 +91,7 @@ def test_youtube_oauth_connect_consumes_state_and_encrypts_refresh_token(monkeyp
     )
     YoutubeOAuthState.__table__.create(engine)
     Channel.__table__.create(engine)
+    AuditEvent.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
     owner = SimpleNamespace(id=uuid4())
 
@@ -123,6 +124,17 @@ def test_youtube_oauth_connect_consumes_state_and_encrypts_refresh_token(monkeyp
                 channel = session.query(Channel).one()
                 assert channel.oauth_refresh_token_ciphertext != "long-lived-refresh-token"
                 assert channel.oauth_key_version == "test-v1"
+                channel_id = str(channel.id)
+
+            disconnected = client.post(f"/integrations/youtube/channels/{channel_id}/disconnect")
+            assert disconnected.status_code == 200
+            assert disconnected.json()["status"] == "disconnected"
+            with factory() as session:
+                channel = session.query(Channel).one()
+                assert channel.oauth_refresh_token_ciphertext is None
+                assert channel.oauth_key_version is None
+                assert channel.status == "disconnected"
+                assert session.query(AuditEvent).count() == 1
 
             replay = client.get(
                 "/integrations/youtube/callback",
