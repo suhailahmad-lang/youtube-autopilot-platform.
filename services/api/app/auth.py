@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.client_ip import get_client_ip
 from app.db.models import PasswordResetToken, User
 from app.db.session import get_db_session, set_owner_context
-from app.security import create_access_token, decode_access_token, hash_password, verify_password
+from app.security import create_access_token, decode_access_token_claims, hash_password, verify_password
 from app.login_throttle import (
     MAX_LOGIN_ATTEMPTS,
     MAX_LOGIN_ATTEMPTS_PER_IP,
@@ -141,7 +141,7 @@ def login(payload: Credentials, request: Request, db: Annotated[Session, Depends
         raise _unauthorized()
     clear_login_attempts(db, payload.email)
     ttl = settings.auth_token_ttl_minutes * 60
-    return TokenResponse(access_token=create_access_token(user.id), expires_in=ttl)
+    return TokenResponse(access_token=create_access_token(user.id, user.token_version), expires_in=ttl)
 
 
 
@@ -225,6 +225,7 @@ def confirm_password_reset(
         raise HTTPException(status_code=400, detail="Invalid or expired password-reset token")
 
     user.password_hash = hash_password(payload.new_password)
+    user.token_version += 1
     db.execute(
         update(PasswordResetToken)
         .where(PasswordResetToken.user_id == user_id, PasswordResetToken.used_at.is_(None))
@@ -240,11 +241,11 @@ def get_current_user(
     if credentials is None:
         raise _unauthorized()
     try:
-        owner_id = decode_access_token(credentials.credentials)
+        owner_id, token_version = decode_access_token_claims(credentials.credentials)
     except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
         raise _unauthorized() from None
     user = db.get(User, owner_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.token_version != token_version:
         raise _unauthorized()
     set_owner_context(db, owner_id)
     return user
