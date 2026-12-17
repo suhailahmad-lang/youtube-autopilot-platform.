@@ -15,6 +15,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [x] Render-job recovery for work left in the rendering state for more than three hours.
 - [x] Responsive web dashboard, PWA manifest, Capacitor Android wrapper, and Docker Compose deployment skeleton.
 - [x] Owner-scoped YouTube Analytics sync and daily snapshots for views, watch time, average view duration, subscribers, likes, comments, and shares.
+- [x] CI checks for API lint/tests, web production build, Compose configuration, and database bootstrap shell syntax.
 
 ## Required before a real deployment
 
