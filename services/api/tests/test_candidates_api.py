@@ -258,7 +258,7 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
             assert requeued.json()["youtube_video_id"] is None
 
             with factory() as session:
-                uncertain_job = session.get(PublishJobRecord, publish_job_id)
+                uncertain_job = session.get(PublishJobRecord, UUID(publish_job_id))
                 uncertain_job.state = PublishJobState.RECONCILIATION_REQUIRED
                 uncertain_job.attempt_count = 2
                 session.commit()
@@ -276,7 +276,7 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
             assert confirmed.json()["youtube_video_id"] == "AbCdEfGh123"
 
             with factory() as session:
-                reconciled_job = session.get(PublishJobRecord, publish_job_id)
+                reconciled_job = session.get(PublishJobRecord, UUID(publish_job_id))
                 reconciled_candidate = session.get(VideoCandidateRecord, UUID(revised_candidate["id"]))
                 assert reconciled_job.state is PublishJobState.SUCCEEDED
                 assert reconciled_candidate.state is CandidateState.PUBLISHED
