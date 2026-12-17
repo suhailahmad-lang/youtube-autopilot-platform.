@@ -14,8 +14,8 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 
 - API: Python, FastAPI, Pydantic settings.
 - Persistence: PostgreSQL; migrations are managed separately from application startup.
-- Background execution: PostgreSQL publishing outbox plus a separate rendering worker with atomic claims, three-attempt bounded retry policy, and delayed exponential backoff; stronger provider-side idempotency/reconciliation remains in progress.
-- Media: authenticated streaming ingestion, private shared volume, signed review playback, provider-backed narration and scene-image adapters, and an FFmpeg H.264 render worker. S3-compatible object storage remains planned.
+- Background execution: PostgreSQL publishing outbox plus a separate rendering worker with atomic claims, token-fenced render leases, a heartbeat during long provider/FFmpeg operations, three-attempt bounded retry policy, and delayed exponential backoff. A reclaimed job replaces its lease token, so a stale worker cannot commit an obsolete render.
+- Media: authenticated streaming ingestion, private shared volume, signed review playback, provider-backed narration and scene-image adapters, and an FFmpeg H.264 render worker that validates duration, codec, dimensions and required audio before review. Render artifacts currently use a private shared filesystem volume; S3-compatible object storage remains planned.
 - Web application: responsive Next.js/TypeScript dashboard, statically exported for container hosting and Android packaging.
 - Integrations: Google OAuth, YouTube Data API topic research and resumable upload adapters, plus YouTube Analytics API ingestion and weekly channel-level performance insights. Topic research requires `YOUTUBE_DATA_API_KEY` in the API environment.
 
