@@ -95,7 +95,7 @@ def test_malformed_encryption_key_is_rejected(tmp_path: Path) -> None:
 
 def test_example_provider_domains_are_rejected(tmp_path: Path) -> None:
     values = valid_environment()
-    values["AI_PROVIDER_BASE_URL"] = "https://api.example.test/v1"
+    values["AI_PROVIDER_BASE_URL"] = "https://api.example.net/v1"
     result = run_validator(tmp_path, values)
     assert result.returncode == 1
     assert "AI_PROVIDER_BASE_URL" in result.stdout
