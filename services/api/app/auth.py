@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.db.models import User
 from app.db.session import get_db_session, set_owner_context
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
+from app.login_throttle import MAX_LOGIN_ATTEMPTS, clear_login_attempts, consume_login_attempt
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 _bearer = HTTPBearer(auto_error=False)
@@ -78,11 +79,19 @@ def register(payload: Credentials, db: Annotated[Session, Depends(get_db_session
 
 @router.post("/login", response_model=TokenResponse)
 def login(payload: Credentials, db: Annotated[Session, Depends(get_db_session)]):
+    attempts = consume_login_attempt(db, payload.email)
+    if attempts > MAX_LOGIN_ATTEMPTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many login attempts. Please try again in 15 minutes.",
+            headers={"Retry-After": "900"},
+        )
     user = db.scalar(select(User).where(func.lower(User.email) == payload.email))
     password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
     password_valid = verify_password(payload.password, password_hash)
     if user is None or not user.is_active or not password_valid:
         raise _unauthorized()
+    clear_login_attempts(db, payload.email)
     from app.config import get_settings
 
     ttl = get_settings().auth_token_ttl_minutes * 60
