@@ -356,3 +356,52 @@ def cancel_calendar_event(
     db.commit()
     db.refresh(event)
     return event
+
+
+portfolio_calendar_router = APIRouter(prefix="/calendar", tags=["content calendar"])
+
+
+class PortfolioCalendarEventResponse(CalendarEventResponse):
+    channel_name: str
+
+
+@portfolio_calendar_router.get("/events", response_model=list[PortfolioCalendarEventResponse])
+def list_portfolio_calendar_events(
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+    channel_id: UUID | None = None,
+    starts_at: datetime | None = None,
+    ends_at: datetime | None = None,
+    limit: int = Query(default=250, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> list[dict]:
+    """List the owner's calendar across channels for a unified portfolio view."""
+    set_owner_context(db, user.id)
+    if starts_at is not None and starts_at.tzinfo is None:
+        raise HTTPException(status_code=422, detail="starts_at must include a timezone offset")
+    if ends_at is not None and ends_at.tzinfo is None:
+        raise HTTPException(status_code=422, detail="ends_at must include a timezone offset")
+    if starts_at is not None and ends_at is not None and ends_at <= starts_at:
+        raise HTTPException(status_code=422, detail="ends_at must be later than starts_at")
+
+    statement = (
+        select(CalendarEventRecord, Channel.display_name)
+        .join(Channel, Channel.id == CalendarEventRecord.channel_id)
+        .where(CalendarEventRecord.owner_id == user.id, Channel.owner_id == user.id)
+    )
+    if channel_id is not None:
+        statement = statement.where(CalendarEventRecord.channel_id == channel_id)
+    if starts_at is not None:
+        statement = statement.where(CalendarEventRecord.scheduled_at >= starts_at)
+    if ends_at is not None:
+        statement = statement.where(CalendarEventRecord.scheduled_at < ends_at)
+
+    rows = db.execute(
+        statement.order_by(CalendarEventRecord.scheduled_at, Channel.display_name)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return [
+        {**CalendarEventResponse.model_validate(event).model_dump(), "channel_name": channel_name}
+        for event, channel_name in rows
+    ]
