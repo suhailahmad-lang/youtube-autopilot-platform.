@@ -567,6 +567,10 @@ def reconcile_publish_job(
         job.last_error = None
         job.attempt_count = 0
         job.scheduled_at = datetime.now(timezone.utc)
+        job.upload_session_ciphertext = None
+        job.upload_session_key_version = None
+        job.upload_offset = 0
+        job.upload_total_bytes = None
         action = "publish_job.reconciled_not_uploaded"
 
     job.locked_by = None
