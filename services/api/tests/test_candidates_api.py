@@ -126,6 +126,14 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
             assert reviewed.status_code == 200
             assert reviewed.json()["state"] == CandidateState.APPROVED.value
             assert reviewed.json()["publish_job_id"]
+            publish_jobs = client.get("/publish-jobs")
+            assert publish_jobs.status_code == 200
+            assert len(publish_jobs.json()) == 1
+            publish_job_id = reviewed.json()["publish_job_id"]
+            job_detail = client.get(f"/publish-jobs/{publish_job_id}")
+            assert job_detail.status_code == 200
+            assert job_detail.json()["state"] == PublishJobState.QUEUED.value
+            assert client.get(f"/publish-jobs/{uuid4()}").status_code == 404
 
             with factory() as session:
                 approval = session.scalar(
