@@ -70,3 +70,9 @@ The API also provides an owner-scoped review lifecycle:
 The API calculates a SHA-256 digest from the exact candidate metadata, title, description, format, and media object key. Approval records bind the owner decision to that exact candidate ID, version, and digest. Revisions receive a new ID and version, so an approval for an older snapshot cannot authorize a changed video. Candidate creation, submission, review, and revision are recorded in the append-only audit log.
 
 This implements the review/approval data path only. The publishing worker and YouTube upload adapter are separate future milestones; no endpoint in this stage uploads or publishes a video.
+
+## Publishing outbox
+
+An approved candidate now creates a durable, idempotent publish-job record in the same database transaction as the approval and audit event. The job stores the exact candidate ID, version, content digest, channel, owner, and a deterministic idempotency key. Job status can be read through `GET /publish-jobs` and `GET /publish-jobs/{job_id}`. PostgreSQL row-level security scopes job records to the owner.
+
+The outbox is the handoff point for the future background publisher. A worker must re-check the approval snapshot and channel authorization before any YouTube upload, claim jobs atomically, and make upload retries idempotent. **The worker and actual upload adapter are not deployed yet**, so queued records do not mean a video has been uploaded.
