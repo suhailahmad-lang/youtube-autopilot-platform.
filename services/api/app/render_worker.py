@@ -233,23 +233,29 @@ def validate_render_metadata(metadata: dict, video_format: str, require_audio: b
         raise RuntimeError("Rendered output is missing its narration audio stream")
 
 
+def _renew_render_lease(db, job_id, owner_id, lease_token) -> bool:
+    """Renew only the currently assigned render attempt; stale workers are fenced out."""
+    result = db.execute(
+        update(ProductionJobRecord)
+        .where(
+            ProductionJobRecord.id == job_id,
+            ProductionJobRecord.owner_id == owner_id,
+            ProductionJobRecord.status == "rendering",
+            ProductionJobRecord.render_lease_token == lease_token,
+        )
+        .values(updated_at=datetime.now(timezone.utc))
+    )
+    return result.rowcount == 1
+
+
 def _render_lease_heartbeat(job_id, owner_id, lease_token, stop: threading.Event) -> None:
     """Refresh a render lease while provider calls and FFmpeg are running."""
     while not stop.wait(60):
         try:
             with _session_factory() as db:
-                result = db.execute(
-                    update(ProductionJobRecord)
-                    .where(
-                        ProductionJobRecord.id == job_id,
-                        ProductionJobRecord.owner_id == owner_id,
-                        ProductionJobRecord.status == "rendering",
-                        ProductionJobRecord.render_lease_token == lease_token,
-                    )
-                    .values(updated_at=datetime.now(timezone.utc))
-                )
+                renewed = _renew_render_lease(db, job_id, owner_id, lease_token)
                 db.commit()
-            if result.rowcount != 1:
+            if not renewed:
                 logger.error("Render lease lost: job=%s", job_id)
                 return
         except Exception:
