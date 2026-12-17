@@ -294,6 +294,7 @@ def generate_channel_script(
             status_code=502,
             detail="AI provider did not return a valid script; no draft was saved",
         ) from None
+    script["video_format"] = brief.format
     draft = ScriptDraftRecord(
         owner_id=user.id,
         channel_id=channel_id,
