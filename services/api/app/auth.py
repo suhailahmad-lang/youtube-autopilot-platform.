@@ -1,5 +1,6 @@
 from typing import Annotated
 from uuid import UUID
+import secrets
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -15,6 +16,9 @@ from app.security import create_access_token, decode_access_token, hash_password
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 _bearer = HTTPBearer(auto_error=False)
+# Match the password-hash cost for unknown and inactive accounts so login
+# failures do not immediately reveal whether an email address is registered.
+_DUMMY_PASSWORD_HASH = hash_password(secrets.token_urlsafe(32))
 
 
 class Credentials(BaseModel):
@@ -75,7 +79,9 @@ def register(payload: Credentials, db: Annotated[Session, Depends(get_db_session
 @router.post("/login", response_model=TokenResponse)
 def login(payload: Credentials, db: Annotated[Session, Depends(get_db_session)]):
     user = db.scalar(select(User).where(func.lower(User.email) == payload.email))
-    if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
+    password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
+    password_valid = verify_password(payload.password, password_hash)
+    if user is None or not user.is_active or not password_valid:
         raise _unauthorized()
     from app.config import get_settings
 
