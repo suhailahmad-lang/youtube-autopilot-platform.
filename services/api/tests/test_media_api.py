@@ -1,0 +1,25 @@
+import pytest
+
+from app.media_api import validate_video_header
+
+
+def test_accepts_mp4_header() -> None:
+    assert validate_video_header("video/mp4", b"\x00\x00\x00\x18ftypisom") == ".mp4"
+
+
+def test_accepts_mov_header() -> None:
+    assert validate_video_header("video/quicktime", b"\x00\x00\x00\x18ftypqt  ") == ".mov"
+
+
+def test_accepts_webm_header() -> None:
+    assert validate_video_header("video/webm", bytes.fromhex("1a45dfa3") + b"data") == ".webm"
+
+
+@pytest.mark.parametrize("content_type,header", [
+    ("video/mp4", b"not a video file"),
+    ("video/webm", b"not a video file"),
+    ("application/octet-stream", b"\x00\x00\x00\x18ftypisom"),
+])
+def test_rejects_invalid_video_header(content_type: str, header: bytes) -> None:
+    with pytest.raises(ValueError):
+        validate_video_header(content_type, header)
