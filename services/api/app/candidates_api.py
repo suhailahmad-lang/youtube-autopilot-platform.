@@ -66,6 +66,21 @@ class CandidateResponse(BaseModel):
     publish_job_id: UUID | None = None
 
 
+class PublishReconciliation(BaseModel):
+    decision: Literal["confirmed_uploaded", "confirmed_not_uploaded"]
+    note: str = Field(min_length=5, max_length=2000)
+    youtube_video_id: str | None = Field(default=None, min_length=6, max_length=64)
+
+    @field_validator("youtube_video_id")
+    @classmethod
+    def validate_video_id(cls, value: str | None) -> str | None:
+        if value is not None and not all(
+            char.isalnum() or char in {"_", "-"} for char in value
+        ):
+            raise ValueError("youtube_video_id must be a YouTube video ID")
+        return value
+
+
 
 class PublishJobResponse(BaseModel):
     id: UUID
@@ -481,6 +496,107 @@ def get_publish_job(
     )
     if channel is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Publish job not found")
+    return PublishJobResponse(
+        id=job.id,
+        candidate_id=job.candidate_id,
+        channel_id=job.channel_id,
+        channel_name=channel.display_name,
+        candidate_version=job.candidate_version,
+        state=job.state.value,
+        scheduled_at=job.scheduled_at,
+        attempt_count=job.attempt_count,
+        youtube_video_id=job.youtube_video_id,
+        last_error=job.last_error,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+    )
+
+
+@router.post("/publish-jobs/{job_id}/reconcile", response_model=PublishJobResponse)
+def reconcile_publish_job(
+    job_id: UUID,
+    payload: PublishReconciliation,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> PublishJobResponse:
+    job = db.scalar(
+        select(PublishJobRecord)
+        .where(
+            PublishJobRecord.id == job_id,
+            PublishJobRecord.owner_id == user.id,
+        )
+        .with_for_update()
+    )
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Publish job not found")
+    if job.state is not PublishJobState.RECONCILIATION_REQUIRED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only jobs requiring reconciliation can be resolved",
+        )
+
+    if payload.decision == "confirmed_uploaded":
+        if not payload.youtube_video_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="A YouTube video ID is required when confirming an upload",
+            )
+        job.state = PublishJobState.SUCCEEDED
+        job.youtube_video_id = payload.youtube_video_id
+        job.last_error = None
+        candidate = db.scalar(
+            select(VideoCandidateRecord)
+            .where(
+                VideoCandidateRecord.id == job.candidate_id,
+                VideoCandidateRecord.channel_id == job.channel_id,
+            )
+            .with_for_update()
+        )
+        if candidate is not None and candidate.version == job.candidate_version:
+            candidate.state = CandidateState.PUBLISHED
+        action = "publish_job.reconciled_uploaded"
+    else:
+        if payload.youtube_video_id is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Do not provide a video ID when confirming that no upload occurred",
+            )
+        job.state = PublishJobState.QUEUED
+        job.youtube_video_id = None
+        job.last_error = None
+        job.attempt_count = 0
+        job.scheduled_at = datetime.now(timezone.utc)
+        action = "publish_job.reconciled_not_uploaded"
+
+    job.locked_by = None
+    job.lease_expires_at = None
+    channel = db.scalar(
+        select(Channel).where(
+            Channel.id == job.channel_id,
+            Channel.owner_id == user.id,
+        )
+    )
+    if channel is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Publish job not found")
+    db.add(
+        AuditEvent(
+            owner_id=user.id,
+            channel_id=job.channel_id,
+            actor_id=str(user.id),
+            action=action,
+            resource_type="publish_job",
+            resource_id=str(job.id),
+            details_json={
+                "decision": payload.decision,
+                "note": payload.note,
+                "youtube_video_id": payload.youtube_video_id,
+                "previous_attempt_count": job.attempt_count,
+                "explicit_operator_confirmation": True,
+            },
+        )
+    )
+    db.commit()
+    db.refresh(job)
     return PublishJobResponse(
         id=job.id,
         candidate_id=job.candidate_id,
