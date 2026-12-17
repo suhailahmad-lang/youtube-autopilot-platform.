@@ -154,9 +154,16 @@ def test_candidate_review_is_owner_scoped_and_approval_binds_exact_snapshot(monk
             assert publish_jobs.status_code == 200
             assert len(publish_jobs.json()) == 1
             publish_job_id = reviewed.json()["publish_job_id"]
+            listed_job = publish_jobs.json()[0]
+            assert listed_job["channel_name"] == "Owner Channel"
+            assert listed_job["attempt_count"] == 0
+            assert listed_job["last_error"] is None
+            assert listed_job["created_at"]
+            assert listed_job["updated_at"]
             job_detail = client.get(f"/publish-jobs/{publish_job_id}")
             assert job_detail.status_code == 200
             assert job_detail.json()["state"] == PublishJobState.QUEUED.value
+            assert job_detail.json()["channel_name"] == "Owner Channel"
             assert client.get(f"/publish-jobs/{uuid4()}").status_code == 404
 
             rescheduled_at = scheduled_at + timedelta(days=1)
