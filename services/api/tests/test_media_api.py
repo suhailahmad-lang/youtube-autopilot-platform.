@@ -1,6 +1,6 @@
 import pytest
 
-from app.media_api import validate_video_header
+from app.media_validation import validate_video_header
 
 
 def test_accepts_mp4_header() -> None:
