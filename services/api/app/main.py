@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.auth import router as auth_router
+from app.channels import router as channels_router
 from app.config import get_settings
 from app.db.session import database_is_ready
 
@@ -14,6 +15,7 @@ app = FastAPI(
     description="Approval-gated multi-channel video production operations API.",
 )
 app.include_router(auth_router)
+app.include_router(channels_router)
 
 app.add_middleware(
     CORSMiddleware,
