@@ -14,6 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -62,12 +63,16 @@ class VideoCandidateRecord(Base, TimestampMixin):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     video_format: Mapped[str] = mapped_column(String(24), nullable=False)
     state: Mapped[CandidateState] = mapped_column(
-        Enum(CandidateState, name="candidate_state"), nullable=False, default=CandidateState.DRAFT
+        Enum(
+            CandidateState,
+            name="candidate_state",
+            values_callable=lambda enum_cls: [item.value for item in enum_cls],
+        ), nullable=False, default=CandidateState.DRAFT
     )
     title: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     media_object_key: Mapped[str] = mapped_column(Text, nullable=False)
-    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    metadata_json: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
 
     channel: Mapped[Channel] = relationship(back_populates="candidates")
