@@ -65,7 +65,7 @@ The API now includes:
 - `POST /auth/login` to obtain a short-lived signed bearer token.
 - `GET /auth/me` to retrieve the authenticated account.
 - Argon2id password hashing; plaintext passwords are never persisted.
-- Atomic PostgreSQL-backed login throttling: 10 attempts per normalized email in a 15-minute window, reset after successful login; throttle identifiers are HMACed and stale buckets are pruned.
+- Atomic PostgreSQL-backed login throttling: 10 attempts per normalized email and 30 attempts per client IP in a 15-minute window; successful login clears only that email's bucket. Throttle identifiers are HMACed and stale buckets are pruned.
 - Owner identity is derived from the signed token before setting PostgreSQL's transaction-local RLS context.
 
 Apply `services/api/migrations/0002_authentication.sql` after the initial schema migration. Set a unique random `APP_SECRET_KEY` of at least 32 bytes and keep it in the deployment secret manager, never in Git.
