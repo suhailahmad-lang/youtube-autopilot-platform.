@@ -1,38 +1,43 @@
 # Production readiness checklist
 
-This checklist distinguishes code in the repository from capabilities that require real infrastructure or provider verification.
+This checklist separates repository implementation from live infrastructure and provider verification. A passing CI run does not establish production deployment.
 
 ## Implemented in the repository
 
-- [x] FastAPI authentication and owner-scoped channel/candidate workflows.
-- [x] Explicit approval bound to a candidate version and content digest.
-- [x] Channel strategy profiles (niche, audience, language, content pillars, voice, formats, cadence, timezone).
-- [x] Authenticated MP4/MOV/WebM media ingestion with size limits, container checks, SHA-256 digest, and private-volume storage.
-- [x] Short-lived signed video review playback.
-- [x] Durable PostgreSQL publish queue, atomic claim function, worker leases, retry backoff, and separately credentialed API/worker DB roles.
-- [x] Resumable YouTube upload adapter and worker lifecycle code.
-- [x] Responsive static web dashboard, PWA manifest, Capacitor Android wrapper, Docker Compose deployment skeleton.
-- [x] CI checks for API lint/tests, web production build, Compose config, and DB bootstrap shell syntax.
+- [x] FastAPI authentication, owner-scoped channels, and channel strategy profiles.
+- [x] Content planning, AI-assisted script drafts, persistent script review, and audit events.
+- [x] Explicit script, final-video, and publishing approval gates; publishing is bound to the exact approved candidate version and content digest.
+- [x] Authenticated media ingestion with size limits, media validation, SHA-256 integrity checks, and private-volume storage.
+- [x] Signed, owner-bound video and thumbnail preview links with short expiry.
+- [x] SEO metadata and thumbnail creative briefs, provider-backed landscape thumbnail generation, and dashboard preview.
+- [x] PostgreSQL publishing queue, atomic claims, worker leases, bounded retry handling, and separate API/worker database roles.
+- [x] Provider-backed narration and scene-art generation adapters, FFmpeg H.264 rendering, MP4 validation, and scene-level estimated subtitle tracks.
+- [x] Render-job recovery for work left in the rendering state for more than three hours.
+- [x] Responsive web dashboard, PWA manifest, Capacitor Android wrapper, and Docker Compose deployment skeleton.
+- [x] CI checks for API lint/tests, web production build, Compose configuration, and database bootstrap shell syntax.
 
 ## Required before a real deployment
 
-- [ ] Provision a server, DNS, HTTPS reverse proxy, persistent disk, PostgreSQL backups, monitoring, and alerting.
-- [ ] Set unique production secrets in .env.production; do not commit the file.
+- [ ] Provision server infrastructure, DNS, TLS reverse proxy, persistent storage, PostgreSQL backups, monitoring, and alerting.
+- [ ] Set unique production secrets and provider credentials outside Git.
 - [ ] Register the exact Google OAuth redirect URI and configure YouTube Data API access.
-- [ ] Apply migrations 0001–0007 to a real PostgreSQL database as the database administrator.
-- [ ] Verify youtube_api and youtube_worker roles, RLS policies, and claim-function permissions against PostgreSQL (CI currently uses SQLite for API tests).
-- [ ] Configure the reverse proxy to stream large request bodies and allow the configured upload size.
-- [ ] Complete a real Google OAuth connection and a private test upload, then verify job recovery and reauthorization.
+- [ ] Apply database migrations 0001–0013 to a real PostgreSQL database as its administrator.
+- [ ] Verify database roles, RLS policies, grants, and claim/recovery functions against PostgreSQL; CI API tests do not replace this verification.
+- [ ] Verify the API, publishing worker, and render worker start and remain healthy against the deployed database and persistent media volume.
+- [ ] Configure the reverse proxy to stream large request bodies and permit the configured upload size.
+- [ ] Complete a real Google OAuth connection and a private test upload; verify retry, reauthorization, and ambiguous-upload reconciliation.
+- [ ] Configure TTS, image-generation, and AI-provider credentials; run a complete test from planning and script review through render, thumbnail preview, final-video approval, and private YouTube upload.
 - [ ] Set the GitHub Actions variable NEXT_PUBLIC_API_URL to the public HTTPS API origin to enable the Android debug APK workflow.
-- [ ] Provision a protected Android signing key before creating a signed release APK.
+- [ ] Provision a protected Android signing key and release-signing workflow before creating a signed release APK.
 
-## Product capabilities still to build
+## Product capabilities still to build or verify
 
-- [ ] Automated topic research, trend/competitor analysis, and source verification.
-- [ ] AI script and storyboard generation from channel strategy profiles.
-- [ ] Automated video assembly/rendering, captions, voice, and quality checks.
-- [ ] Thumbnail generation/upload, metadata/SEO workflow, and content calendar.
-- [ ] YouTube Analytics ingestion, performance feedback loops, and evidence-based scheduling.
-- [ ] Provider-side resumable upload-session persistence and reconciliation for ambiguous network failures.
+- [ ] Automated topic research, trend/competitor analysis, source verification, and policy-aware factual checks.
+- [ ] YouTube Analytics ingestion and evidence-based performance feedback loops.
+- [ ] Scheduling and calendar automation across channels, with timezone-aware publishing windows.
+- [ ] Production-grade object storage, backup/restore drills, retention policies, and media lifecycle management.
+- [ ] Email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and managed secret/key rotation.
+- [ ] Provider-side upload-session persistence and reconciliation for ambiguous network failures.
+- [ ] Real-device Android testing and signed release packaging.
 
 A green CI run verifies code-level checks only. It does not mean a production service, live Google integration, public website, or APK has been deployed.
