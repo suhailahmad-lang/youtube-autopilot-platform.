@@ -59,7 +59,15 @@ export default function Home() {
       Promise.all(c.map((x: Channel) => request(`/channels/${x.id}/script-drafts`))),
       Promise.all(c.map((x: Channel) => request(`/channels/${x.id}/production-jobs`))),
     ]);
-    setScriptDrafts(draftsByChannel.flat());
+    const draftRows: ScriptDraft[] = draftsByChannel.flat();
+    const draftsWithThumbnails = await Promise.all(draftRows.map(async (draft: ScriptDraft) => {
+      if (!draft.script.seo?.thumbnail_object_key) return draft;
+      try {
+        const access = await request(`/channels/${draft.channel_id}/script-drafts/${draft.id}/thumbnail-url`);
+        return { ...draft, script: { ...draft.script, seo: { ...draft.script.seo, thumbnail_preview_url: access.url } } };
+      } catch { return draft; }
+    }));
+    setScriptDrafts(draftsWithThumbnails);
     setProductionJobs(productionByChannel.flat());
     if (c.length) {
       const selected = c.some((x: Channel) => x.id === activeChannel) ? activeChannel : c[0].id;
