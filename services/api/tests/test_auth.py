@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
-from app.db.models import LoginAttemptBucket, PasswordResetToken, User
+from app.db.models import EmailVerificationToken, LoginAttemptBucket, PasswordResetToken, User
 
 
 def test_register_login_and_authenticated_profile(monkeypatch) -> None:
@@ -33,12 +33,16 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
     User.__table__.create(engine)
     LoginAttemptBucket.__table__.create(engine)
     PasswordResetToken.__table__.create(engine)
+    EmailVerificationToken.__table__.create(engine)
     test_session_factory = sessionmaker(bind=engine, class_=Session)
 
     def override_db() -> Generator[Session, None, None]:
         with test_session_factory() as session:
             yield session
 
+    verification_tokens: list[tuple[str, str]] = []
+    from app import email_delivery
+    monkeypatch.setattr(email_delivery, "send_email_verification_email", lambda recipient, token: verification_tokens.append((recipient, token)))
     monkeypatch.setattr(auth, "set_owner_context", lambda session, owner_id: None)
     main.app.dependency_overrides[get_db_session] = override_db
     try:
@@ -51,6 +55,15 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
             account = registration.json()
             assert account["email"] == "owner@example.com"
             assert "password" not in account
+
+            assert len(verification_tokens) == 1
+            assert verification_tokens[0][0] == "owner@example.com"
+            unverified_login = client.post("/auth/login", json={"email": "owner@example.com", "password": "a-secure-test-password"})
+            assert unverified_login.status_code == 403
+            verified = client.post("/auth/email-verification/confirm", json={"token": verification_tokens[0][1]})
+            assert verified.status_code == 200
+            replayed_verification = client.post("/auth/email-verification/confirm", json={"token": verification_tokens[0][1]})
+            assert replayed_verification.status_code == 400
 
             duplicate = client.post(
                 "/auth/register",
