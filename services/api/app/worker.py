@@ -7,6 +7,7 @@ snapshot immediately before starting an upload.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import os
 import socket
@@ -82,14 +83,8 @@ def verify_media_integrity(media_path: Path, candidate) -> None:
     with media_path.open("rb") as media:
         for chunk in iter(lambda: media.read(8 * 1024 * 1024), b""):
             digest.update(chunk)
-    if not hmac_compare_digest(digest.hexdigest(), expected.lower()):
+    if not hmac.compare_digest(digest.hexdigest(), expected.lower()):
         raise PublishJobNotReadyError("Media bytes do not match the approved SHA-256 digest")
-
-
-def hmac_compare_digest(actual: str, expected: str) -> bool:
-    import hmac
-
-    return hmac.compare_digest(actual, expected)
 
 
 def retry_delay_seconds(attempt_count: int) -> int:
