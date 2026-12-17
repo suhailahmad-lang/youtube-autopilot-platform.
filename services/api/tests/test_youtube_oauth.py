@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
+import httpx
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -77,7 +78,7 @@ def test_youtube_oauth_connect_consumes_state_and_encrypts_refresh_token(monkeyp
     from app import auth, main, youtube_oauth
     from app.db.session import get_db_session
 
-    monkeypatch.setattr(youtube_oauth.httpx, "Client", FakeGoogleClient)
+    monkeypatch.setattr(\n        youtube_oauth,\n        "httpx",\n        SimpleNamespace(Client=FakeGoogleClient, HTTPError=httpx.HTTPError),\n    )
     monkeypatch.setattr(youtube_oauth, "set_owner_context", lambda session, owner_id: None)
     engine = create_engine(
         "sqlite://",
