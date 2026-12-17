@@ -13,6 +13,9 @@ from app.db.models import AuditEvent, Channel, ChannelProfile, ContentPlanRecord
 
 def test_channel_strategy_profile_is_owner_scoped(monkeypatch) -> None:
     monkeypatch.setenv("APP_SECRET_KEY", "test-only-secret-not-used-for-production")
+    monkeypatch.setenv("AI_PROVIDER_BASE_URL", "https://ai.example.test/v1")
+    monkeypatch.setenv("AI_PROVIDER_API_KEY", "test-ai-provider-key")
+    monkeypatch.setenv("AI_PROVIDER_MODEL", "test-model")
     monkeypatch.setenv(
         "DATABASE_URL",
         "postgresql+psycopg://test:test@127.0.0.1:5432/test_database",
@@ -148,6 +151,33 @@ def test_channel_strategy_profile_is_owner_scoped(monkeypatch) -> None:
                 assert production is not None
                 assert production.status == "revision_requested"
                 assert production.output_media_object_key == "missing-old-render.mp4"
+
+            from app import channel_profiles
+            revision_calls = []
+            revised_script = {
+                **script_payload,
+                "title": "Revised: Why the Moon has phases",
+                "video_format": "short",
+            }
+            def fake_revision(**kwargs):
+                revision_calls.append(kwargs)
+                return revised_script
+            monkeypatch.setattr(channel_profiles, "revise_video_script", fake_revision)
+            regenerated = client.post(
+                f"/channels/{channel_id}/production-jobs/{production_id}/revise-video",
+                json={"note": "Clarify the lunar phase explanation."},
+            )
+            assert regenerated.status_code == 200
+            assert regenerated.json()["status"] == "queued"
+            assert revision_calls[0]["revision_request"] == "Clarify the lunar phase explanation."
+            assert revision_calls[0]["previous_script"]["title"] == script_payload["title"]
+            with factory() as session:
+                production = session.get(ProductionJobRecord, production_id)
+                assert production is not None
+                assert production.status == "queued"
+                assert production.script_snapshot_json["title"] == revised_script["title"]
+                assert production.output_media_object_key is None
+                assert production.render_attempt_count == 0
 
             duplicate_review = client.post(
                 f"/channels/{channel_id}/script-drafts/{draft_id}/review",
