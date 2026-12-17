@@ -71,11 +71,15 @@ class PublishJobResponse(BaseModel):
     id: UUID
     candidate_id: UUID
     channel_id: UUID
+    channel_name: str
     candidate_version: int
     state: str
     scheduled_at: datetime
     attempt_count: int
     youtube_video_id: str | None = None
+    last_error: str | None = None
+    created_at: datetime
+    updated_at: datetime
 
 
 def _content_hash(
@@ -430,9 +434,13 @@ def list_publish_jobs(
     user: CurrentUser,
     db: Annotated[Session, Depends(get_db_session)],
 ) -> list[PublishJobResponse]:
-    jobs = db.scalars(
-        select(PublishJobRecord)
-        .where(PublishJobRecord.owner_id == user.id)
+    rows = db.execute(
+        select(PublishJobRecord, Channel.display_name)
+        .join(Channel, Channel.id == PublishJobRecord.channel_id)
+        .where(
+            PublishJobRecord.owner_id == user.id,
+            Channel.owner_id == user.id,
+        )
         .order_by(PublishJobRecord.created_at.desc())
     ).all()
     return [
@@ -440,13 +448,17 @@ def list_publish_jobs(
             id=job.id,
             candidate_id=job.candidate_id,
             channel_id=job.channel_id,
+            channel_name=channel_name,
             candidate_version=job.candidate_version,
             state=job.state.value,
             scheduled_at=job.scheduled_at,
             attempt_count=job.attempt_count,
             youtube_video_id=job.youtube_video_id,
+            last_error=job.last_error,
+            created_at=job.created_at,
+            updated_at=job.updated_at,
         )
-        for job in jobs
+        for job, channel_name in rows
     ]
 
 
@@ -464,13 +476,22 @@ def get_publish_job(
     )
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Publish job not found")
+    channel = db.scalar(
+        select(Channel).where(Channel.id == job.channel_id, Channel.owner_id == user.id)
+    )
+    if channel is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Publish job not found")
     return PublishJobResponse(
         id=job.id,
         candidate_id=job.candidate_id,
         channel_id=job.channel_id,
+        channel_name=channel.display_name,
         candidate_version=job.candidate_version,
         state=job.state.value,
         scheduled_at=job.scheduled_at,
         attempt_count=job.attempt_count,
         youtube_video_id=job.youtube_video_id,
+        last_error=job.last_error,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
     )
