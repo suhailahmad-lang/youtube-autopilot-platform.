@@ -19,9 +19,18 @@ from sqlalchemy import select, text
 
 from app.config import get_settings
 from app.db.models import AuditEvent, ProductionJobRecord
-from app.db.session import SessionFactory, set_owner_context
 
 logger = logging.getLogger("youtube_autopilot.render_worker")
+
+
+def _session_factory():
+    from app.db.session import SessionFactory
+    return SessionFactory
+
+
+def __set_owner_context(db, owner_id):
+    from app.db.session import set_owner_context
+    set_owner_context(db, owner_id)
 
 
 def _scene_texts(snapshot: dict) -> list[str]:
@@ -121,7 +130,7 @@ def render_storyboard(snapshot: dict, destination: Path, video_format: str = "sh
 
 def process_one_job() -> bool:
     settings = get_settings()
-    with SessionFactory() as db:
+    with _session_factory() as db:
         # Claim atomically; only one worker can move a queued job into rendering.
         # SECURITY DEFINER function claims across owners without granting BYPASSRLS.
         claimed = db.execute(
