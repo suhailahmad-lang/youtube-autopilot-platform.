@@ -2,6 +2,10 @@
 
 A multi-channel YouTube operations platform designed around durable workflows, isolated channel workspaces, human approval, and measurable production quality.
 
+## Initial operating target
+
+The first release target is a private, personal-use installation for one owner managing their own channels. Public SaaS onboarding, customer billing, and public availability are deferred until separately funded. See [personal-use deployment scope](docs/personal-use-deployment.md) for the boundary and cost-conscious hosting direction.
+
 ## Product boundary
 
 - Supports multiple independently configured channels and both Shorts and long-form production workflows.
