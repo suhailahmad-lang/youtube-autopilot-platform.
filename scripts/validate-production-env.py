@@ -99,7 +99,7 @@ def main() -> int:
         except (ValueError, base64.binascii.Error):
             errors.append("YOUTUBE_TOKEN_ENCRYPTION_KEY must be URL-safe base64")
 
-    hostname_pattern = re.compile(r"^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,63}$")
+    hostname_pattern = re.compile(r"^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$")
     for key in ("APP_DOMAIN", "API_DOMAIN"):
         host = env.get(key, "").strip().lower()
         if host and (not hostname_pattern.fullmatch(host) or any(marker in host for marker in placeholders)):
