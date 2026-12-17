@@ -13,7 +13,13 @@ from app.db.models import (
     ReleaseApprovalRecord,
     VideoCandidateRecord,
 )
-from app.db.session import set_owner_context
+
+
+def _set_owner_context(db: Session, owner_id: UUID) -> None:
+    # Lazy import avoids creating the API engine just by importing worker helpers.
+    from app.db.session import set_owner_context
+
+    set_owner_context(db, owner_id)
 
 
 class PublishJobNotReadyError(RuntimeError):
@@ -76,7 +82,7 @@ def load_approved_publish_context(
     if claimed_job.locked_by != worker_id:
         raise PublishJobNotReadyError("Publish job is leased to a different worker")
 
-    set_owner_context(db, claimed_job.owner_id)
+    _set_owner_context(db, claimed_job.owner_id)
     job = db.scalar(
         select(PublishJobRecord).where(
             PublishJobRecord.id == claimed_job.id,
