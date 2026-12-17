@@ -65,12 +65,12 @@ The API now includes:
 - `POST /auth/login` to obtain a short-lived signed bearer token.
 - `GET /auth/me` to retrieve the authenticated account.
 - Argon2id password hashing; plaintext passwords are never persisted.
-- Atomic PostgreSQL-backed login throttling: 10 attempts per normalized email and 30 attempts per client IP in a 15-minute window; successful login clears only that email's bucket. Throttle identifiers are HMACed and stale buckets are pruned. Forwarded client addresses are honored only when the immediate peer matches an explicitly configured `TRUSTED_PROXY_IPS` IP/CIDR; otherwise the socket peer is used.
+- Atomic PostgreSQL-backed login throttling: 10 attempts per normalized email and 30 attempts per client IP in a 15-minute window; registration is limited to 5 attempts per client IP per hour. Throttle identifiers are HMACed and stale buckets are pruned. Forwarded client addresses are honored only when the immediate peer matches an explicitly configured `TRUSTED_PROXY_IPS` IP/CIDR; otherwise the socket peer is used.
 - Owner identity is derived from the signed token before setting PostgreSQL's transaction-local RLS context.
 
 Apply `services/api/migrations/0002_authentication.sql` after the initial schema migration. Set a unique random `APP_SECRET_KEY` of at least 32 bytes and keep it in the deployment secret manager, never in Git.
 
-This is the authentication foundation, not a complete public account-security program yet. Before internet-facing launch, add email verification, password reset, registration abuse controls, refresh-token rotation/revocation, and managed secret/key custody. Login throttling is implemented in migration `0024_login_attempt_throttling.sql`; apply it with the ordered migration runner. Separate non-superuser `youtube_api` and `youtube_worker` roles are provisioned by the deployment bootstrap and receive different table privileges. The API must be deployed behind TLS and an abuse-protection layer.
+This is the authentication foundation, not a complete public account-security program yet. Before internet-facing launch, add email verification, password reset, refresh-token rotation/revocation, and managed secret/key custody. Login throttling is implemented in migration `0024_login_attempt_throttling.sql`; apply it with the ordered migration runner. Separate non-superuser `youtube_api` and `youtube_worker` roles are provisioned by the deployment bootstrap and receive different table privileges. The API must be deployed behind TLS and an abuse-protection layer.
 
 ## YouTube OAuth connection
 
