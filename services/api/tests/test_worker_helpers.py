@@ -1,8 +1,10 @@
+import hashlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from app.worker import resolve_media_path, retry_delay_seconds
+from app.worker import resolve_media_path, retry_delay_seconds, verify_media_integrity
 
 
 def test_resolve_media_path_stays_inside_storage_root(tmp_path: Path) -> None:
@@ -38,3 +40,28 @@ def test_retry_delay_is_exponential_and_bounded() -> None:
 def test_retry_delay_rejects_zero_attempts() -> None:
     with pytest.raises(ValueError):
         retry_delay_seconds(0)
+
+
+def test_verify_media_integrity_matches_approved_digest(tmp_path: Path) -> None:
+    media = tmp_path / "asset.mp4"
+    media.write_bytes(b"approved video bytes")
+    candidate = SimpleNamespace(
+        metadata_json={"media_sha256": hashlib.sha256(media.read_bytes()).hexdigest()}
+    )
+    verify_media_integrity(media, candidate)
+
+
+def test_verify_media_integrity_rejects_changed_bytes(tmp_path: Path) -> None:
+    media = tmp_path / "asset.mp4"
+    media.write_bytes(b"changed video bytes")
+    candidate = SimpleNamespace(metadata_json={"media_sha256": "0" * 64})
+    with pytest.raises(Exception, match="do not match"):
+        verify_media_integrity(media, candidate)
+
+
+def test_verify_media_integrity_requires_digest(tmp_path: Path) -> None:
+    media = tmp_path / "asset.mp4"
+    media.write_bytes(b"video")
+    candidate = SimpleNamespace(metadata_json={})
+    with pytest.raises(Exception, match="missing"):
+        verify_media_integrity(media, candidate)
