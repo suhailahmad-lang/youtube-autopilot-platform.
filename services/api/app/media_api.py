@@ -29,7 +29,8 @@ router = APIRouter(tags=["media assets"])
 def _media_signature(candidate_id: UUID, owner_id: UUID, expires: int) -> str:
     settings = get_settings()
     payload = f"{candidate_id}:{owner_id}:{expires}".encode("utf-8")
-    key = settings.app_secret_key.get_secret_value().encode("utf-8")
+    master_key = settings.app_secret_key.get_secret_value().encode("utf-8")
+    key = hmac.new(master_key, b"youtube-autopilot-media-url-v1", hashlib.sha256).digest()
     return hmac.new(key, payload, hashlib.sha256).hexdigest()
 
 
