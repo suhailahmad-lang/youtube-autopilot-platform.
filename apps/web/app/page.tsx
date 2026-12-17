@@ -116,7 +116,7 @@ export default function Home() {
           title: videoTitle,
           description: videoDescription,
           media_object_key: media.media_object_key,
-          metadata_json: { privacy_status: "private" },
+          metadata_json: { privacy_status: "private", media_sha256: media.media_sha256 },
         }),
       });
       await request(`/candidates/${candidate.id}/submit`, { method: "POST" });
