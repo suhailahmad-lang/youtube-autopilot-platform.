@@ -39,7 +39,7 @@ def _scene_texts(snapshot: dict) -> list[str]:
     if isinstance(scenes, list):
         for scene in scenes:
             if isinstance(scene, dict):
-                text = scene.get("narration") or scene.get("voiceover") or scene.get("text")
+                text = scene.get("narration_segment") or scene.get("narration") or scene.get("voiceover") or scene.get("on_screen_text") or scene.get("text")
                 if isinstance(text, str) and text.strip():
                     values.append(text.strip())
     if not values:
