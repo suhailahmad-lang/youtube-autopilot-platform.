@@ -25,7 +25,7 @@ from app.publish_queue import (
 def test_publish_worker_guard_requires_exact_approval_and_connected_channel(monkeypatch) -> None:
     import app.publish_queue as queue
 
-    monkeypatch.setattr(queue, "set_owner_context", lambda session, owner_id: None)
+    monkeypatch.setattr(queue, "_set_owner_context", lambda session, owner_id: None)
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
