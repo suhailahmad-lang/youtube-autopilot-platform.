@@ -140,6 +140,7 @@ services:
       APP_ENV: ${APP_ENV:-production}
       APP_SECRET_KEY: ${APP_SECRET_KEY:?Set APP_SECRET_KEY}
       DATABASE_URL: postgresql+psycopg://youtube_worker:${WORKER_DB_PASSWORD}@db:5432/${POSTGRES_DB:-youtube_autopilot}
+      YOUTUBE_DATA_API_KEY: ${YOUTUBE_DATA_API_KEY:-}
       WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-30}
     depends_on:
       db:
