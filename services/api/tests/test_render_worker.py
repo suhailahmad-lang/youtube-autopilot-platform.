@@ -75,3 +75,53 @@ def test_render_retry_delay_rejects_non_positive_attempts() -> None:
 
     with pytest.raises(ValueError, match="positive"):
         render_retry_delay_seconds(0)
+
+
+def test_validate_render_metadata_accepts_valid_short_with_audio() -> None:
+    from app.render_worker import validate_render_metadata
+
+    validate_render_metadata(
+        {
+            "format": {"duration": "42.5"},
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920},
+                {"codec_type": "audio", "codec_name": "aac"},
+            ],
+        },
+        "short",
+        require_audio=True,
+    )
+
+
+def test_validate_render_metadata_rejects_invalid_duration() -> None:
+    import pytest
+    from app.render_worker import validate_render_metadata
+
+    for duration in ("0", "-1", "nan", "inf", "not-a-number"):
+        with pytest.raises(RuntimeError, match="duration"):
+            validate_render_metadata(
+                {
+                    "format": {"duration": duration},
+                    "streams": [
+                        {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920}
+                    ],
+                },
+                "short",
+                require_audio=False,
+            )
+
+
+def test_validate_render_metadata_rejects_wrong_orientation_or_missing_audio() -> None:
+    import pytest
+    from app.render_worker import validate_render_metadata
+
+    metadata = {
+        "format": {"duration": "60"},
+        "streams": [
+            {"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080},
+        ],
+    }
+    with pytest.raises(RuntimeError, match="dimensions"):
+        validate_render_metadata(metadata, "short", require_audio=False)
+    with pytest.raises(RuntimeError, match="audio"):
+        validate_render_metadata(metadata, "long", require_audio=True)
