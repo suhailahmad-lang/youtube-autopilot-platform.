@@ -164,6 +164,7 @@ export default function Home() {
     try {
       const result = await request(`/channels/${activeChannel}/analytics/sync`, { method: "POST" });
       setAnalyticsRows(result.rows || []);
+      setAnalyticsInsights(await request(`/channels/${activeChannel}/analytics/insights`));
       setNotice(`Analytics synced: ${result.days_synced} daily records saved.`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Analytics sync failed");
