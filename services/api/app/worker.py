@@ -323,6 +323,7 @@ def process_one_job(worker_id: str) -> bool:
         daemon=True,
     )
     heartbeat.start()
+    media_path: Path | None = None
     try:
         with _session_factory() as db:
             context = load_approved_publish_context(
@@ -529,6 +530,8 @@ def process_one_job(worker_id: str) -> bool:
     finally:
         heartbeat_stop.set()
         heartbeat.join(timeout=2)
+        if storage_backend() == "s3" and media_path is not None:
+            media_path.unlink(missing_ok=True)
     return True
 
 
