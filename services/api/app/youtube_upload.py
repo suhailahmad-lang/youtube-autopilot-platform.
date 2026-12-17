@@ -146,6 +146,7 @@ def upload_video_resumable(
 
     with media_path.open("rb") as media:
         offset = 0
+        consecutive_no_progress = 0
         while offset < size:
             chunk = media.read(chunk_size)
             if not chunk:
@@ -175,22 +176,34 @@ def upload_video_resumable(
                     raise YoutubeUploadError("YouTube response did not include a video ID")
                 return YoutubeUploadResult(video_id=video_id, status=str(status))
             if response.status_code == 308:
-                accepted_range = response.headers.get("Range", "")
-                if not accepted_range.startswith("bytes=0-"):
-                    raise YoutubeUploadError(
-                        "YouTube returned an invalid resumable-upload range"
-                    )
-                try:
-                    acknowledged = int(accepted_range.removeprefix("bytes=0-"))
-                except ValueError:
-                    raise YoutubeUploadError(
-                        "YouTube returned an invalid resumable-upload range"
-                    ) from None
-                if acknowledged < offset or acknowledged > end:
+                accepted_range = response.headers.get("Range")
+                # Google may omit Range when it has not accepted any bytes yet.
+                acknowledged = offset - 1
+                if accepted_range is not None:
+                    if not accepted_range.startswith("bytes=0-"):
+                        raise YoutubeUploadError(
+                            "YouTube returned an invalid resumable-upload range"
+                        )
+                    try:
+                        acknowledged = int(accepted_range.removeprefix("bytes=0-"))
+                    except ValueError:
+                        raise YoutubeUploadError(
+                            "YouTube returned an invalid resumable-upload range"
+                        ) from None
+                if acknowledged < offset - 1 or acknowledged > end:
                     raise YoutubeUploadError(
                         "YouTube acknowledged an unexpected media byte range"
                     )
-                offset = acknowledged + 1
+                next_offset = acknowledged + 1
+                if next_offset == offset:
+                    consecutive_no_progress += 1
+                    if consecutive_no_progress > 3:
+                        raise YoutubeUploadError(
+                            "YouTube resumable upload made no progress after repeated retries"
+                        )
+                else:
+                    consecutive_no_progress = 0
+                offset = next_offset
                 media.seek(offset)
                 continue
             if response.is_error:
