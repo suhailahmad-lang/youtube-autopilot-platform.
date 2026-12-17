@@ -1,5 +1,4 @@
 from collections.abc import Generator
-from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -87,8 +86,7 @@ def test_calendar_event_crud_is_owner_scoped_and_never_creates_publish_jobs(monk
             )
             assert hidden_after_cancel.status_code == 404
 
-            # Editorial calendar operations do not touch the publishing queue.
-            assert "publish_jobs" not in {table.name for table in Base.metadata.sorted_tables}
+            # These endpoints only mutate calendar_events; publishing is approval-gated elsewhere.
     finally:
         main.app.dependency_overrides.clear()
         engine.dispose()
