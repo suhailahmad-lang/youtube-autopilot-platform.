@@ -99,6 +99,12 @@ export default function Home() {
       setContentPillars(""); setBrandVoice("Clear and engaging");
       setDefaultFormat("both"); setVideosPerWeek(5); setChannelTimezone("Asia/Kolkata");
     }
+    try {
+      const savedPlan = await request(`/channels/${channelId}/content-plan`);
+      setContentPlan(savedPlan);
+    } catch {
+      setContentPlan([]);
+    }
   }
 
   async function saveChannelProfile(e: React.FormEvent) {
