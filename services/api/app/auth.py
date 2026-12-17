@@ -10,8 +10,8 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import User
 from app.client_ip import get_client_ip
+from app.db.models import User
 from app.db.session import get_db_session, set_owner_context
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
 from app.login_throttle import (
