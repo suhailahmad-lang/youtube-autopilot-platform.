@@ -3,6 +3,7 @@ from collections.abc import Generator
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
 from app.db.models import User
@@ -21,7 +22,11 @@ def test_register_login_and_authenticated_profile(monkeypatch) -> None:
     from app import auth, main
     from app.db.session import get_db_session
 
-    engine = create_engine("sqlite://")
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     User.__table__.create(engine)
     test_session_factory = sessionmaker(bind=engine, class_=Session)
 
