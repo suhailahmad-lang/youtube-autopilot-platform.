@@ -21,11 +21,14 @@ def generate_scene_image(
     model: str,
     prompt: str,
     destination: Path,
+    image_size: str = "1024x1024",
 ) -> None:
     if not base_url.startswith("https://"):
         raise ValueError("Visual provider base URL must use HTTPS")
     if not all(value.strip() for value in (api_key, model, prompt)):
         raise ValueError("Visual provider credentials, model and prompt are required")
+    if image_size not in {"1024x1024", "1536x1024"}:
+        raise ValueError("Image size must be a supported square or landscape size")
 
     endpoint = urljoin(base_url.rstrip("/") + "/", "images/generations")
     try:
@@ -35,12 +38,12 @@ def generate_scene_image(
             json={
                 "model": model,
                 "prompt": (
-                    "Create original, family-friendly YouTube scene artwork. "
+                    "Create original, family-friendly YouTube artwork. "
                     "No text, logos, watermarks, or copyrighted characters. "
                     + prompt
                 ),
                 "n": 1,
-                "size": "1024x1024",
+                "size": image_size,
                 "response_format": "b64_json",
             },
             timeout=180.0,
@@ -55,3 +58,28 @@ def generate_scene_image(
         raise VisualGenerationError("Visual provider response is not a supported PNG or JPEG image")
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(image)
+
+
+def generate_thumbnail_image(
+    *,
+    client: httpx.Client,
+    base_url: str,
+    api_key: str,
+    model: str,
+    prompt: str,
+    destination: Path,
+) -> None:
+    """Generate landscape artwork for a video thumbnail; text is added by the owner later."""
+    generate_scene_image(
+        client=client,
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
+        prompt=(
+            "Compose as a bold, readable landscape thumbnail image with one clear focal subject, "
+            "strong visual hierarchy, clean negative space, and no lettering or typography. "
+            + prompt
+        ),
+        destination=destination,
+        image_size="1536x1024",
+    )
