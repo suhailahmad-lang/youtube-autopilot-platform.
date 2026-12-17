@@ -24,7 +24,10 @@ class Settings(BaseSettings):
     google_oauth_client_secret: SecretStr | None = None
     google_oauth_redirect_uri: str | None = None
     youtube_token_encryption_key: SecretStr | None = None
-    youtube_token_key_version: str = "v1"\n    media_storage_root: str = "/var/lib/youtube-autopilot/media"\n    worker_poll_seconds: int = Field(default=5, gt=0, le=300)\n    publish_max_attempts: int = Field(default=5, gt=0, le=20)
+    youtube_token_key_version: str = "v1"
+    media_storage_root: str = "/var/lib/youtube-autopilot/media"
+    worker_poll_seconds: int = Field(default=5, gt=0, le=300)
+    publish_max_attempts: int = Field(default=5, gt=0, le=20)
 
     @field_validator("app_secret_key")
     @classmethod
