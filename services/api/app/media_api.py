@@ -1,24 +1,119 @@
 """Authenticated media ingestion into the worker's private media volume."""
 from __future__ import annotations
 
+import hashlib
+import hmac
+import mimetypes
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
 from app.config import get_settings
-from app.db.models import AuditEvent, Channel
+from app.db.models import AuditEvent, Channel, VideoCandidateRecord
 from app.db.session import get_db_session
 from app.media_validation import validate_video_header, video_extension
 
 router = APIRouter(tags=["media assets"])
+
+
+def _media_signature(candidate_id: UUID, owner_id: UUID, expires: int) -> str:
+    settings = get_settings()
+    payload = f"{candidate_id}:{owner_id}:{expires}".encode("utf-8")
+    key = settings.app_secret_key.get_secret_value().encode("utf-8")
+    return hmac.new(key, payload, hashlib.sha256).hexdigest()
+
+
+def _safe_media_path(object_key: str) -> Path:
+    root = Path(get_settings().media_storage_root).resolve(strict=True)
+    if not object_key or object_key.startswith("/") or "\\" in object_key:
+        raise HTTPException(status_code=404, detail="Media asset not found")
+    if any(part in {"", ".", ".."} for part in object_key.split("/")):
+        raise HTTPException(status_code=404, detail="Media asset not found")
+    path = (root / object_key).resolve(strict=True)
+    try:
+        path.relative_to(root)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Media asset not found") from None
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Media asset not found")
+    return path
+
+
+@router.get("/candidates/{candidate_id}/media-url")
+def create_candidate_media_url(
+    candidate_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> dict[str, str]:
+    candidate = db.scalar(
+        select(VideoCandidateRecord)
+        .join(Channel, VideoCandidateRecord.channel_id == Channel.id)
+        .where(VideoCandidateRecord.id == candidate_id, Channel.owner_id == user.id)
+    )
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    expires = int(time.time()) + 1800
+    signature = _media_signature(candidate.id, user.id, expires)
+    return {
+        "url": (
+            f"/candidates/{candidate.id}/media?owner_id={user.id}"
+            f"&expires={expires}&signature={signature}"
+        )
+    }
+
+
+@router.get("/candidates/{candidate_id}/media")
+def stream_candidate_media(
+    candidate_id: UUID,
+    db: Annotated[Session, Depends(get_db_session)],
+    owner_id: UUID,
+    expires: int = Query(gt=0),
+    signature: str = Query(min_length=64, max_length=64),
+):
+    now = int(time.time())
+    if expires < now or expires > now + 1800:
+        raise HTTPException(status_code=403, detail="Media link has expired")
+    expected = _media_signature(candidate_id, owner_id, expires)
+    if not hmac.compare_digest(expected, signature):
+        raise HTTPException(status_code=403, detail="Invalid media link")
+
+    from app.db.session import set_owner_context
+
+    set_owner_context(db, owner_id)
+    candidate = db.scalar(
+        select(VideoCandidateRecord)
+        .join(Channel, VideoCandidateRecord.channel_id == Channel.id)
+        .where(
+            VideoCandidateRecord.id == candidate_id,
+            Channel.owner_id == owner_id,
+        )
+    )
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Media asset not found")
+    path = _safe_media_path(candidate.media_object_key)
+    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        content_disposition_type="inline",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+
 
 
 class MediaUploadResponse(BaseModel):
