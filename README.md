@@ -32,3 +32,16 @@ This is the initial engineering foundation, not a deployed or fully operational 
 5. Run tests with `pytest`.
 
 Do not expose the development server to the public internet. Production deployments require TLS, managed secrets, a persistent database, object storage, backups, monitoring, and an explicit release process.
+
+## Authentication foundation
+
+The API now includes:
+- `POST /auth/register` to create an account (minimum 12-character password).
+- `POST /auth/login` to obtain a short-lived signed bearer token.
+- `GET /auth/me` to retrieve the authenticated account.
+- Argon2id password hashing; plaintext passwords are never persisted.
+- Owner identity is derived from the signed token before setting PostgreSQL's transaction-local RLS context.
+
+Apply `services/api/migrations/0002_authentication.sql` after the initial schema migration. Set a unique random `APP_SECRET_KEY` of at least 32 bytes and keep it in the deployment secret manager, never in Git.
+
+This is the authentication foundation, not a complete public account-security program yet. Before internet-facing launch, add email verification, password reset, login/register rate limiting, refresh-token rotation/revocation, and a dedicated restricted database role. The API must be deployed behind TLS and an abuse-protection layer.
