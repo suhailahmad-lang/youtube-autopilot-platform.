@@ -97,6 +97,11 @@ The repository now includes `python -m app.worker` and a resumable YouTube Data 
 
 Migration 0005 adds an atomic `public.claim_next_publish_job(worker_id, lease_seconds)` PostgreSQL function using `FOR UPDATE SKIP LOCKED`, bounded leases, and stale-lease recovery. Provision separate non-owner, non-superuser roles `youtube_api` and `youtube_worker` before applying migration 0006. The API role can create/read jobs but cannot update their processing state; only the worker role can claim and update jobs. The worker role receives only the context-read, state-update, audit-insert, and claim-function privileges it needs. Neither role owns application tables; only the migration/database owner should own the claim function. The worker sets the claimed job's owner context before loading tenant data and re-validates the exact approval before upload.
 
+
+## Channel strategy profiles
+
+Each channel can store its niche, target audience, primary language, content pillars, brand voice, preferred formats, weekly publishing target, and IANA timezone through `GET/PUT /channels/{channel_id}/profile`. The web dashboard exposes the same profile editor. Profile rows are owner-isolated by PostgreSQL RLS; the worker role has read-only access so future research and production jobs can use the saved strategy. This is the configuration foundation for autonomous channel operations; automatic research/script/video generation is not yet connected to this profile.
+
 ## Media ingestion and publishing worker
 
 The API streams authenticated MP4, MOV, or WebM uploads to the shared private media volume at `POST /channels/{channel_id}/media`. It enforces the `MEDIA_MAX_UPLOAD_BYTES` limit (default 4 GiB), checks container headers, uses generated object names, calculates the actual media-file SHA-256, and rejects path traversal and symlink escapes. The web dashboard binds that digest into the candidate's immutable approval snapshot, uploads a video, creates a candidate, and submits it for your review in one flow. The review inbox streams the video through a short-lived signed URL; the worker re-hashes the file before upload.
