@@ -5,7 +5,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -139,6 +139,8 @@ class CalendarEventUpdate(BaseModel):
 
 
 class CalendarEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     channel_id: UUID
     scheduled_at: datetime
@@ -233,6 +235,8 @@ def update_calendar_event(
     if event is None or event.status == "cancelled":
         raise HTTPException(status_code=404, detail="Calendar event not found")
     changes = payload.model_dump(exclude_unset=True)
+    if any(value is None for value in changes.values()):
+        raise HTTPException(status_code=422, detail="Calendar event fields cannot be null")
     _validate_event_fields(changes.get("scheduled_at"), changes.get("timezone"), changes.get("format"))
     if "working_title" in changes:
         changes["working_title"] = changes["working_title"].strip()
