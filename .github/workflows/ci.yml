@@ -38,3 +38,5 @@ jobs:
         run: sh -n scripts/deploy-production.sh
       - name: Validate production backup script
         run: sh -n scripts/backup-production.sh
+      - name: Validate production environment validator syntax
+        run: python -m py_compile scripts/validate-production-env.py
