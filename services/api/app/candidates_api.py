@@ -1,0 +1,250 @@
+import hashlib
+import json
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.auth import CurrentUser
+from app.db.models import (
+    AuditEvent,
+    CandidateState,
+    Channel,
+    ReleaseApprovalRecord,
+    VideoCandidateRecord,
+)
+from app.db.session import get_db_session
+from app.workflows.candidates import CandidateStatus
+from app.workflows.transitions import InvalidCandidateTransition, transition_candidate
+
+router = APIRouter(tags=["video candidates"])
+
+
+class CandidateCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    video_format: Literal["short", "long_form"]
+    title: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=5000)
+    media_object_key: str = Field(min_length=1, max_length=1024)
+    metadata_json: dict[str, object] = Field(default_factory=dict)
+
+
+class CandidateReview(BaseModel):
+    decision: Literal["approved", "rejected", "changes_requested"]
+    note: str | None = Field(default=None, max_length=5000)
+
+
+class CandidateResponse(BaseModel):
+    id: UUID
+    channel_id: UUID
+    version: int
+    video_format: str
+    state: str
+    title: str
+    description: str
+    media_object_key: str
+    content_sha256: str
+
+
+def _content_hash(
+    *,
+    video_format: str,
+    title: str,
+    description: str,
+    media_object_key: str,
+    metadata_json: dict[str, object],
+) -> str:
+    canonical = json.dumps(
+        {
+            "video_format": video_format,
+            "title": title,
+            "description": description,
+            "media_object_key": media_object_key,
+            "metadata_json": metadata_json,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def _response(candidate: VideoCandidateRecord) -> CandidateResponse:
+    return CandidateResponse(
+        id=candidate.id,
+        channel_id=candidate.channel_id,
+        version=candidate.version,
+        video_format=candidate.video_format,
+        state=candidate.state.value,
+        title=candidate.title,
+        description=candidate.description,
+        media_object_key=candidate.media_object_key,
+        content_sha256=candidate.content_sha256,
+    )
+
+
+def _owned_candidate(db: Session, candidate_id: UUID, owner_id: UUID) -> VideoCandidateRecord:
+    candidate = db.scalar(
+        select(VideoCandidateRecord)
+        .join(Channel, VideoCandidateRecord.channel_id == Channel.id)
+        .where(VideoCandidateRecord.id == candidate_id, Channel.owner_id == owner_id)
+    )
+    if candidate is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Candidate not found")
+    return candidate
+
+
+@router.post(
+    "/channels/{channel_id}/candidates",
+    response_model=CandidateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_candidate(
+    channel_id: UUID,
+    payload: CandidateCreate,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> CandidateResponse:
+    channel = db.scalar(
+        select(Channel).where(Channel.id == channel_id, Channel.owner_id == user.id)
+    )
+    if channel is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+
+    candidate = VideoCandidateRecord(
+        channel_id=channel.id,
+        candidate_key=str(uuid4()),
+        version=1,
+        video_format=payload.video_format,
+        state=CandidateState.DRAFT,
+        title=payload.title,
+        description=payload.description,
+        media_object_key=payload.media_object_key,
+        metadata_json=payload.metadata_json,
+        content_sha256=_content_hash(
+            video_format=payload.video_format,
+            title=payload.title,
+            description=payload.description,
+            media_object_key=payload.media_object_key,
+            metadata_json=payload.metadata_json,
+        ),
+    )
+    db.add(candidate)
+    db.flush()
+    db.add(
+        AuditEvent(
+            owner_id=user.id,
+            channel_id=channel.id,
+            actor_id=str(user.id),
+            action="candidate.created",
+            resource_type="video_candidate",
+            resource_id=str(candidate.id),
+            details_json={"state": CandidateState.DRAFT.value, "version": 1},
+        )
+    )
+    db.commit()
+    db.refresh(candidate)
+    return _response(candidate)
+
+
+@router.get("/channels/{channel_id}/candidates", response_model=list[CandidateResponse])
+def list_channel_candidates(
+    channel_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> list[CandidateResponse]:
+    channel = db.scalar(
+        select(Channel).where(Channel.id == channel_id, Channel.owner_id == user.id)
+    )
+    if channel is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+    candidates = db.scalars(
+        select(VideoCandidateRecord)
+        .where(VideoCandidateRecord.channel_id == channel.id)
+        .order_by(VideoCandidateRecord.created_at.desc())
+    ).all()
+    return [_response(candidate) for candidate in candidates]
+
+
+@router.post("/candidates/{candidate_id}/submit", response_model=CandidateResponse)
+def submit_candidate_for_review(
+    candidate_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> CandidateResponse:
+    candidate = _owned_candidate(db, candidate_id, user.id)
+    try:
+        target = transition_candidate(
+            CandidateStatus(candidate.state.value), CandidateStatus.IN_REVIEW
+        )
+    except InvalidCandidateTransition:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Candidate cannot be submitted from its current state",
+        ) from None
+    candidate.state = CandidateState(target.value)
+    db.add(
+        AuditEvent(
+            owner_id=user.id,
+            channel_id=candidate.channel_id,
+            actor_id=str(user.id),
+            action="candidate.submitted_for_review",
+            resource_type="video_candidate",
+            resource_id=str(candidate.id),
+            details_json={"version": candidate.version, "content_sha256": candidate.content_sha256},
+        )
+    )
+    db.commit()
+    db.refresh(candidate)
+    return _response(candidate)
+
+
+@router.post("/candidates/{candidate_id}/review", response_model=CandidateResponse)
+def review_candidate(
+    candidate_id: UUID,
+    payload: CandidateReview,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> CandidateResponse:
+    candidate = _owned_candidate(db, candidate_id, user.id)
+    decision = CandidateStatus(payload.decision)
+    try:
+        target = transition_candidate(CandidateStatus(candidate.state.value), decision)
+    except InvalidCandidateTransition:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only candidates in review can receive a review decision",
+        ) from None
+
+    candidate.state = CandidateState(target.value)
+    db.add(
+        ReleaseApprovalRecord(
+            candidate_id=candidate.id,
+            candidate_version=candidate.version,
+            content_sha256=candidate.content_sha256,
+            reviewer_owner_id=user.id,
+            decision=payload.decision,
+            note=payload.note,
+        )
+    )
+    db.add(
+        AuditEvent(
+            owner_id=user.id,
+            channel_id=candidate.channel_id,
+            actor_id=str(user.id),
+            action=f"candidate.{payload.decision}",
+            resource_type="video_candidate",
+            resource_id=str(candidate.id),
+            details_json={
+                "version": candidate.version,
+                "content_sha256": candidate.content_sha256,
+            },
+        )
+    )
+    db.commit()
+    db.refresh(candidate)
+    return _response(candidate)
