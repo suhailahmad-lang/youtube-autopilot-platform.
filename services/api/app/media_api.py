@@ -12,7 +12,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,6 +22,7 @@ from app.config import get_settings
 from app.db.models import AuditEvent, Channel, ProductionJobRecord, VideoCandidateRecord
 from app.db.session import get_db_session
 from app.media_validation import validate_video_header, video_extension
+from app.media_storage import MediaStorageError, delete_object, iter_object, put_file
 
 router = APIRouter(tags=["media assets"])
 
@@ -101,17 +102,15 @@ def stream_candidate_media(
     )
     if candidate is None:
         raise HTTPException(status_code=404, detail="Media asset not found")
-    path = _safe_media_path(candidate.media_object_key)
-    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return FileResponse(
-        path,
-        media_type=media_type,
-        content_disposition_type="inline",
-        headers={
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    media_type = mimetypes.guess_type(candidate.media_object_key)[0] or "application/octet-stream"
+    try:
+        return StreamingResponse(
+            iter_object(candidate.media_object_key),
+            media_type=media_type,
+            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"},
+        )
+    except MediaStorageError:
+        raise HTTPException(status_code=404, detail="Media asset not found") from None
 
 
 
@@ -186,8 +185,10 @@ async def upload_channel_media(
         except ValueError as exc:
             raise HTTPException(status_code=415, detail=str(exc)) from None
 
-        os.replace(temporary_path, destination)
-        temporary_path = None
+        object_key = f"{channel.id}/{object_name}"
+        put_file(temporary_path, object_key, content_type=content_type)
+    except MediaStorageError as exc:
+        raise HTTPException(status_code=503, detail="Media storage is temporarily unavailable") from exc
     finally:
         await file.close()
         if temporary_path is not None:
@@ -209,7 +210,10 @@ async def upload_channel_media(
         db.commit()
     except Exception:
         db.rollback()
-        destination.unlink(missing_ok=True)
+        try:
+            delete_object(object_key)
+        except MediaStorageError:
+            pass
         raise
     return MediaUploadResponse(
         media_object_key=object_key,
@@ -291,17 +295,15 @@ def stream_production_media(
     )
     if job is None or not job.output_media_object_key:
         raise HTTPException(status_code=404, detail="Review video not found")
-    path = _safe_media_path(job.output_media_object_key)
-    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return FileResponse(
-        path,
-        media_type=media_type,
-        content_disposition_type="inline",
-        headers={
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    media_type = mimetypes.guess_type(job.output_media_object_key)[0] or "application/octet-stream"
+    try:
+        return StreamingResponse(
+            iter_object(job.output_media_object_key),
+            media_type=media_type,
+            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"},
+        )
+    except MediaStorageError:
+        raise HTTPException(status_code=404, detail="Review video not found") from None
 
 
 def _thumbnail_signature(draft_id: UUID, owner_id: UUID, expires: int) -> str:
@@ -370,12 +372,13 @@ def stream_script_thumbnail(
     object_key = seo.get("thumbnail_object_key") if isinstance(seo, dict) else None
     if not object_key:
         raise HTTPException(status_code=404, detail="Thumbnail not found")
-    path = _safe_media_path(object_key)
-    if path.suffix.lower() != ".png":
+    if not object_key.endswith(".png"):
         raise HTTPException(status_code=404, detail="Thumbnail not found")
-    return FileResponse(
-        path,
-        media_type="image/png",
-        content_disposition_type="inline",
-        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
-    )
+    try:
+        return StreamingResponse(
+            iter_object(object_key),
+            media_type="image/png",
+            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"},
+        )
+    except MediaStorageError:
+        raise HTTPException(status_code=404, detail="Thumbnail not found") from None
