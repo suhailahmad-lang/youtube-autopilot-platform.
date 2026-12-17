@@ -20,7 +20,7 @@ from app.config import get_settings
 from app.db.models import AuditEvent, ProductionJobRecord
 from app.workflows.narration_generation import generate_narration_audio
 from app.workflows.visual_generation import generate_scene_image
-from app.media_storage import put_file
+from app.media_storage import put_file, storage_backend
 
 logger = logging.getLogger("youtube_autopilot.render_worker")
 
@@ -333,8 +333,9 @@ def process_one_job() -> bool:
                     narration_audio=narration_file, scene_images=scene_images,
                 )
             output_size = output.stat().st_size
-            put_file(output, object_key, content_type="video/mp4")
-            output.unlink(missing_ok=True)
+            if storage_backend() == "s3":
+                put_file(output, object_key, content_type="video/mp4")
+                output.unlink(missing_ok=True)
             with _session_factory() as db:
                 _set_owner_context(db, owner_id)
                 current = db.scalar(
