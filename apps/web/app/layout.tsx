@@ -3,6 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "YouTube Autopilot",
+  referrer: "no-referrer",
   description: "One workspace for your YouTube channels, production and approvals.",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Autopilot" },
