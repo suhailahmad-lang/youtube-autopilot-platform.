@@ -21,7 +21,7 @@ A multi-channel YouTube operations platform designed around durable workflows, i
 
 ## Repository status
 
-This is the initial engineering foundation, not a deployed or fully operational service. No cloud resources have been provisioned, no credentials have been configured, and no videos are published by this repository yet. Build and deployment status will be documented as real capabilities are added.
+This is the initial engineering foundation, not a deployed or fully operational service. No cloud resources have been provisioned, no credentials have been configured, and no videos are published by this repository yet. Build and deployment status will be documented as real capabilities are added. See [the production readiness checklist](docs/production-readiness.md) for implemented code, external setup requirements, and remaining product work.
 
 
 ## Web application
