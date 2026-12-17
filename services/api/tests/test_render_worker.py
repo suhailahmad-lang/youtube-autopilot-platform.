@@ -27,3 +27,31 @@ def test_scene_texts_caps_number_of_scenes() -> None:
 
 def test_scene_texts_rejects_non_text_scene_fields() -> None:
     assert _scene_texts({"scenes": [{"text": 42}, None, "bad"]}) == []
+
+
+
+def test_estimated_srt_assigns_scene_cues_by_word_weight() -> None:
+    from app.render_worker import build_estimated_srt
+
+    result = build_estimated_srt(
+        {"scenes": [{"narration": "one two"}, {"narration": "three four five six"}]},
+        12.0,
+    )
+    assert "00:00:00,000 --> 00:00:04,000" in result
+    assert "00:00:04,000 --> 00:00:12,000" in result
+    assert "one two" in result
+    assert "three four five six" in result
+
+
+def test_estimated_srt_rejects_invalid_duration() -> None:
+    import pytest
+    from app.render_worker import build_estimated_srt
+
+    with pytest.raises(ValueError, match="positive"):
+        build_estimated_srt({"narration": "hello"}, 0)
+
+
+def test_estimated_srt_handles_empty_script() -> None:
+    from app.render_worker import build_estimated_srt
+
+    assert build_estimated_srt({"scenes": []}, 5.0) == ""
