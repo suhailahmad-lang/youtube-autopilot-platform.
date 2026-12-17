@@ -55,6 +55,36 @@ def _run(command: list[str]) -> None:
         raise RuntimeError(f"FFmpeg command failed: {detail}")
 
 
+
+def _srt_timestamp(seconds: float) -> str:
+    milliseconds = max(0, int(round(seconds * 1000)))
+    hours, remainder = divmod(milliseconds, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    whole_seconds, millis = divmod(remainder, 1000)
+    return f"{hours:02d}:{minutes:02d}:{whole_seconds:02d},{millis:03d}"
+
+
+def build_estimated_srt(snapshot: dict, duration_seconds: float) -> str:
+    """Create scene-level estimated captions; these are not word-aligned transcripts."""
+    if duration_seconds <= 0:
+        raise ValueError("Audio duration must be positive")
+    segments = _scene_texts(snapshot)
+    if not segments:
+        return ""
+    weights = [max(1, len(segment.split())) for segment in segments]
+    total_weight = sum(weights)
+    cursor = 0.0
+    cues: list[str] = []
+    for index, (segment, weight) in enumerate(zip(segments, weights, strict=True), start=1):
+        end = duration_seconds if index == len(segments) else cursor + duration_seconds * weight / total_weight
+        safe_text = " ".join(segment.replace("-->", "—>").split())
+        cues.append(
+            f"{index}\\n{_srt_timestamp(cursor)} --> {_srt_timestamp(end)}\\n{safe_text}\\n"
+        )
+        cursor = end
+    return "\\n".join(cues)
+
+
 def render_storyboard(snapshot: dict, destination: Path, video_format: str = "short", narration_audio: Path | None = None, scene_images: list[Path] | None = None) -> None:
     """Render script cards into a valid H.264 MP4; no external media is fabricated."""
     ffmpeg = shutil.which("ffmpeg")
@@ -131,14 +161,18 @@ def render_storyboard(snapshot: dict, destination: Path, video_format: str = "sh
             audio_duration = float(audio_probe.stdout.strip())
             storyboard_duration = len(cards) * 5
             padding = max(0.0, audio_duration - storyboard_duration + 0.5)
+            subtitle_file = work / "captions.srt"
+            subtitle_file.write_text(
+                build_estimated_srt(snapshot, audio_duration), encoding="utf-8"
+            )
             _run([
                 ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-                "-i", str(silent_output), "-i", str(narration_audio),
+                "-i", str(silent_output), "-i", str(narration_audio), "-i", str(subtitle_file),
                 "-vf", f"tpad=stop_mode=clone:stop_duration={padding:.3f}",
-                "-map", "0:v:0", "-map", "1:a:0",
+                "-map", "0:v:0", "-map", "1:a:0", "-map", "2:0",
                 "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart",
-                str(destination),
+                "-c:a", "aac", "-b:a", "192k", "-c:s", "mov_text",
+                "-shortest", "-movflags", "+faststart", str(destination),
             ])
         else:
             shutil.copyfile(silent_output, destination)
