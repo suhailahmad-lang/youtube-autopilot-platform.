@@ -41,6 +41,13 @@ Set `NEXT_PUBLIC_API_URL` to the deployed API origin. The web client currently u
 
 The web build is checked by `.github/workflows/web.yml`. The manifest enables browser installation where supported. Android packaging is configured with Capacitor in `apps/web/capacitor.config.ts`. The `.github/workflows/android.yml` workflow builds a debug APK artifact when the repository Actions variable `NEXT_PUBLIC_API_URL` is set to the HTTPS production API origin. Configure it under **Settings → Secrets and variables → Actions → Variables**. The workflow is intentionally skipped until this URL exists, so it cannot produce an APK that points at localhost. A Play Store/release APK still requires a protected Android signing key and release-signing workflow; no signed production APK or deployment is claimed until those steps have completed.
 
+## Portfolio script orchestration
+
+- `POST /portfolio/script-drafts?count=1` generates a review-only script draft for each channel with a configured strategy.
+- Each channel is processed independently: a provider failure is reported for that channel while successful drafts are saved for review.
+- Editorial plans, script drafts, and audit events are persisted. Generated scripts remain `pending_review`; this endpoint never approves scripts, queues rendering, or publishes videos.
+- The endpoint requires `AI_PROVIDER_BASE_URL`, `AI_PROVIDER_API_KEY`, and `AI_PROVIDER_MODEL` in the API environment. AI provider availability, latency, and quota limits still apply.
+
 ## Local API development
 
 1. Use Python 3.12 or newer.
