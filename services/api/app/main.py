@@ -1,7 +1,9 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import get_settings
+from app.db.session import database_is_ready
 
 settings = get_settings()
 
@@ -26,6 +28,10 @@ def liveness() -> dict[str, str]:
 
 
 @app.get("/health/ready", tags=["operations"])
-def readiness() -> dict[str, str]:
-    # Database and worker checks will be added when those adapters are wired.
-    return {"status": "not_ready", "reason": "dependencies_not_configured"}
+def readiness():
+    if not database_is_ready():
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "dependency": "database"},
+        )
+    return {"status": "ready", "dependency": "database"}
