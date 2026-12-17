@@ -20,7 +20,7 @@ from app.config import get_settings
 from app.db.models import AuditEvent, ProductionJobRecord
 from app.workflows.narration_generation import generate_narration_audio
 from app.workflows.visual_generation import generate_scene_image
-from app.media_storage import put_file, storage_backend
+from app.media_storage import delete_object, put_file, storage_backend
 
 logger = logging.getLogger("youtube_autopilot.render_worker")
 
@@ -365,6 +365,11 @@ def process_one_job() -> bool:
         except Exception as exc:
             output.unlink(missing_ok=True)
             output.with_suffix(".mp3").unlink(missing_ok=True)
+            if storage_backend() == "s3":
+                try:
+                    delete_object(object_key)
+                except Exception:
+                    logger.exception("Could not clean up failed S3 render object: job=%s", job_id)
             with _session_factory() as db:
                 _set_owner_context(db, owner_id)
                 current = db.scalar(
