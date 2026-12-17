@@ -39,6 +39,7 @@ from app.youtube_credentials import decrypt_youtube_refresh_token
 from app.youtube_upload import (
     YoutubeReauthorizationRequired,
     YoutubeUploadError,
+    YoutubeUploadOutcomeUnknown,
     refresh_access_token,
     upload_video_resumable,
 )
@@ -154,6 +155,44 @@ def _record_failure(
                         "reauthorization_required": reauthorization_required,
                         "error": message[:500],
                     },
+                )
+            )
+            db.commit()
+
+
+def _record_outcome_unknown(
+    *, job_id: UUID, owner_id: UUID, worker_id: str, channel_id: UUID, message: str
+) -> None:
+    """Pause an upload whose remote outcome is uncertain; never blindly retry it."""
+    with _session_factory() as db:
+        from app.db.session import set_owner_context
+
+        set_owner_context(db, owner_id)
+        result = db.execute(
+            update(PublishJobRecord)
+            .where(
+                PublishJobRecord.id == job_id,
+                PublishJobRecord.owner_id == owner_id,
+                PublishJobRecord.state == PublishJobState.PROCESSING,
+                PublishJobRecord.locked_by == worker_id,
+            )
+            .values(
+                state=PublishJobState.RECONCILIATION_REQUIRED,
+                last_error=message[:1000],
+                locked_by=None,
+                lease_expires_at=None,
+            )
+        )
+        if result.rowcount == 1:
+            db.add(
+                AuditEvent(
+                    owner_id=owner_id,
+                    channel_id=channel_id,
+                    actor_id=f"worker:{worker_id}",
+                    action="publish_job.reconciliation_required",
+                    resource_type="publish_job",
+                    resource_id=str(job_id),
+                    details_json={"reason": message[:500], "automatic_retry_paused": True},
                 )
             )
             db.commit()
@@ -305,6 +344,15 @@ def process_one_job(worker_id: str) -> bool:
         logger.info("Publish job completed: job=%s video_id=%s", claimed.id, result.video_id)
         return True
 
+    except YoutubeUploadOutcomeUnknown as exc:
+        _record_outcome_unknown(
+            job_id=claimed.id,
+            owner_id=claimed.owner_id,
+            worker_id=worker_id,
+            channel_id=claimed.channel_id,
+            message=str(exc),
+        )
+        logger.error("YouTube upload outcome requires manual reconciliation: job=%s", claimed.id)
     except YoutubeReauthorizationRequired as exc:
         _record_failure(
             job_id=claimed.id,
