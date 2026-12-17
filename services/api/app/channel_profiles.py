@@ -18,7 +18,7 @@ from app.db.session import get_db_session
 from app.workflows.content_planning import ChannelStrategy, build_content_briefs
 from app.workflows.script_generation import ScriptGenerationError, generate_video_script
 from app.workflows.seo_generation import SeoGenerationError, generate_seo_package
-from app.workflows.visual_generation import generate_thumbnail_image
+from app.workflows.visual_generation import VisualGenerationError, generate_thumbnail_image
 
 router = APIRouter(prefix="/channels", tags=["channel strategy"])
 
@@ -641,7 +641,7 @@ def generate_script_thumbnail(
                 destination=temporary,
             )
         os.replace(temporary, destination)
-    except (OSError, ValueError, httpx.HTTPError):
+    except (OSError, ValueError, httpx.HTTPError, VisualGenerationError):
         temporary.unlink(missing_ok=True)
         raise HTTPException(status_code=502, detail="Thumbnail provider failed; no thumbnail was saved") from None
 
