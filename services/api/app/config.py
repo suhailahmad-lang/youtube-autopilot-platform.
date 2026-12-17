@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     ai_provider_base_url: str | None = None
     ai_provider_api_key: SecretStr | None = None
     ai_provider_model: str | None = None
+    tts_provider_base_url: str | None = None
+    tts_provider_api_key: SecretStr | None = None
+    tts_provider_model: str | None = None
+    tts_provider_voice: str | None = None
 
     @field_validator(
         "google_oauth_client_id",
