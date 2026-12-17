@@ -17,6 +17,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [x] Owner-scoped YouTube Analytics sync and daily snapshots for views, watch time, average view duration, subscribers, likes, comments, and shares.
 - [x] Owner-scoped weekly analytics comparisons and directional content-performance recommendations.
 - [x] Owner-scoped portfolio orchestration endpoint that atomically generates and persists editorial briefs for every configured channel, while reporting channels that still need strategy setup.
+- [x] Portfolio dashboard action generates one script draft per configured channel from its latest editorial brief, continues across per-channel provider failures, and leaves every draft pending explicit review.
 - [x] Timezone-aware editorial calendar previews and persistent owner-scoped calendar events with CRUD, soft cancellation, conflict protection, audit events, and a unified owner-scoped portfolio calendar API/dashboard view with atomic multi-channel batch creation. Explicit candidate approval can link an event to a timed publish job; queued jobs stay synchronized when rescheduled or cancelled. Calendar records never bypass approval.
 - [x] On-demand, owner-scoped YouTube topic research with source-linked recent video evidence, view-velocity ranking, and engagement signals.
 - [x] CI checks for API lint/tests, web production build, Compose configuration, and database bootstrap shell syntax.
