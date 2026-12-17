@@ -86,6 +86,10 @@ def test_calendar_event_crud_is_owner_scoped_and_never_creates_publish_jobs(monk
             )
             assert hidden_after_cancel.status_code == 404
 
+            reused = client.post(f"/channels/{channel_id}/calendar/events", json=payload)
+            assert reused.status_code == 201
+            assert reused.json()["status"] == "planned"
+
             # These endpoints only mutate calendar_events; publishing is approval-gated elsewhere.
     finally:
         main.app.dependency_overrides.clear()
