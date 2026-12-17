@@ -99,7 +99,7 @@ def test_ambiguous_upload_is_paused_for_reconciliation(monkeypatch) -> None:
     PublishJobRecord.__table__.create(engine)
     AuditEvent.__table__.create(engine)
     factory = sessionmaker(bind=engine, class_=Session)
-    monkeypatch.setattr(worker, "_session_factory", lambda: factory)
+    monkeypatch.setattr(worker, "_session_factory", lambda: factory())
     monkeypatch.setattr(db_session, "set_owner_context", lambda session, owner_id: None)
 
     owner_id = uuid4()
