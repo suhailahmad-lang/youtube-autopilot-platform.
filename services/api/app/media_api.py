@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
 from app.config import get_settings
-from app.db.models import AuditEvent, Channel, VideoCandidateRecord
+from app.db.models import AuditEvent, Channel, ProductionJobRecord, VideoCandidateRecord
 from app.db.session import get_db_session
 from app.media_validation import validate_video_header, video_extension
 
@@ -216,4 +216,89 @@ async def upload_channel_media(
         content_type=content_type,
         size_bytes=total,
         media_sha256=media_digest.hexdigest(),
+    )
+
+
+def _production_media_signature(job_id: UUID, owner_id: UUID, expires: int) -> str:
+    settings = get_settings()
+    payload = f"production:{job_id}:{owner_id}:{expires}".encode("utf-8")
+    master_key = settings.app_secret_key.get_secret_value().encode("utf-8")
+    key = hmac.new(master_key, b"youtube-autopilot-production-media-url-v1", hashlib.sha256).digest()
+    return hmac.new(key, payload, hashlib.sha256).hexdigest()
+
+
+@router.get("/channels/{channel_id}/production-jobs/{job_id}/media-url")
+def create_production_media_url(
+    channel_id: UUID,
+    job_id: UUID,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> dict[str, str]:
+    """Create a short-lived preview link for an owner's video awaiting review."""
+    job = db.scalar(
+        select(ProductionJobRecord).join(
+            Channel, ProductionJobRecord.channel_id == Channel.id
+        ).where(
+            ProductionJobRecord.id == job_id,
+            ProductionJobRecord.channel_id == channel_id,
+            ProductionJobRecord.owner_id == user.id,
+            Channel.owner_id == user.id,
+            ProductionJobRecord.status == "awaiting_video_review",
+        )
+    )
+    if job is None or not job.output_media_object_key:
+        raise HTTPException(status_code=404, detail="Review video not found")
+    expires = int(time.time()) + 900
+    signature = _production_media_signature(job.id, user.id, expires)
+    return {
+        "url": (
+            f"/channels/{channel_id}/production-jobs/{job.id}/media"
+            f"?owner_id={user.id}&expires={expires}&signature={signature}"
+        )
+    }
+
+
+@router.get("/channels/{channel_id}/production-jobs/{job_id}/media")
+def stream_production_media(
+    channel_id: UUID,
+    job_id: UUID,
+    db: Annotated[Session, Depends(get_db_session)],
+    owner_id: UUID,
+    expires: int = Query(gt=0),
+    signature: str = Query(min_length=64, max_length=64),
+):
+    """Stream a reviewed output only while its signed preview link is valid."""
+    now = int(time.time())
+    if expires < now or expires > now + 900:
+        raise HTTPException(status_code=403, detail="Media link has expired")
+    expected = _production_media_signature(job_id, owner_id, expires)
+    if not hmac.compare_digest(expected, signature):
+        raise HTTPException(status_code=403, detail="Invalid media link")
+
+    from app.db.session import set_owner_context
+
+    set_owner_context(db, owner_id)
+    job = db.scalar(
+        select(ProductionJobRecord).join(
+            Channel, ProductionJobRecord.channel_id == Channel.id
+        ).where(
+            ProductionJobRecord.id == job_id,
+            ProductionJobRecord.channel_id == channel_id,
+            ProductionJobRecord.owner_id == owner_id,
+            Channel.owner_id == owner_id,
+            ProductionJobRecord.status == "awaiting_video_review",
+        )
+    )
+    if job is None or not job.output_media_object_key:
+        raise HTTPException(status_code=404, detail="Review video not found")
+    path = _safe_media_path(job.output_media_object_key)
+    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        content_disposition_type="inline",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
