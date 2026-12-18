@@ -46,3 +46,43 @@ jobs:
         run: sh -n scripts/smoke-test-production.sh
       - name: Validate production environment validator syntax
         run: python -m py_compile scripts/validate-production-env.py
+      - name: Start personal PostgreSQL and Mailpit
+        run: |
+          docker compose --env-file .env.personal.example -f docker-compose.yml -f docker-compose.personal.yml up -d db mailpit
+          for attempt in $(seq 1 30); do
+            if docker compose --env-file .env.personal.example -f docker-compose.yml -f docker-compose.personal.yml exec -T db pg_isready -U postgres -d youtube_autopilot; then
+              break
+            fi
+            if [ "$attempt" -eq 30 ]; then
+              docker compose --env-file .env.personal.example -f docker-compose.yml -f docker-compose.personal.yml logs db
+              exit 1
+            fi
+            sleep 2
+          done
+      - name: Apply personal database migrations
+        run: docker compose --env-file .env.personal.example -f docker-compose.yml -f docker-compose.personal.yml --profile ops run --rm migrate
+      - name: Build and start the complete personal stack
+        run: docker compose --env-file .env.personal.example -f docker-compose.yml -f docker-compose.personal.yml up -d --build api worker render-worker automation-worker web mailpit
+      - name: Smoke-test API, dashboard, and local email inbox
+        run: |
+          set -eu
+          compose="docker compose --env-file .env.personal.example -f docker-compose.yml -f docker-compose.personal.yml"
+          ready=0
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null \
+              && curl --fail --silent http://127.0.0.1:8080/ >/dev/null \
+              && curl --fail --silent http://127.0.0.1:8025/ >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            $compose ps
+            $compose logs --no-color api web db mailpit
+            exit 1
+          fi
+          echo "Personal stack API, dashboard, and Mailpit are responding."
+      - name: Stop personal stack
+        if: always()
+        run: docker compose --env-file .env.personal.example -f docker-compose.yml -f docker-compose.personal.yml down -v
