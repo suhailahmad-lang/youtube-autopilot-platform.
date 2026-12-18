@@ -41,7 +41,7 @@ The personal overlay deliberately does not start Caddy. The app and API are reac
 
 ### Account email verification
 
-Registration is intentionally fail-closed unless SMTP delivery and `WEB_APP_URL` are configured. Set a real SMTP relay in `.env.personal` before registering the owner account; otherwise registration returns a configuration error. Do not weaken email verification just to make local setup appear to work. Password reset and verification emails require working SMTP delivery.
+The personal overlay starts a local Mailpit inbox and the personal environment template routes account email to it. After startup, open `http://localhost:8025` to read the owner's verification and password-reset messages. This local inbox does not send mail to external addresses. Keep the Mailpit UI on localhost; do not expose it publicly. Registration remains fail-closed if SMTP delivery or `WEB_APP_URL` is not configured. For a later remote deployment, replace Mailpit with a real TLS-protected SMTP relay and update the sender/domain settings. Do not weaken email verification just to make setup appear to work.
 
 ### External provider requirements
 
