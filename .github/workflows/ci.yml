@@ -34,6 +34,8 @@ jobs:
           docker compose --env-file .env.production config --quiet
       - name: Validate personal local Compose configuration
         run: docker compose --env-file .env.personal.example -f docker-compose.yml -f docker-compose.personal.yml config --quiet
+      - name: Validate personal Windows startup script syntax
+        run: pwsh -NoProfile -Command '$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile("scripts/start-personal.ps1", [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }'
       - name: Validate database bootstrap shell
         run: sh -n db/init/01-runtime-role.sh
       - name: Validate production deployment script
