@@ -39,7 +39,7 @@ Write-Host "Applying database migrations..."
 if ($LASTEXITCODE -ne 0) { throw "Database migration failed. Application services were not started." }
 
 Write-Host "Building and starting the personal application..."
-& docker @Compose up -d --build api worker render-worker automation-worker web
+& docker @Compose up -d --build api worker render-worker automation-worker web mailpit
 if ($LASTEXITCODE -ne 0) { throw "Application services failed to start." }
 
 Write-Host ""
