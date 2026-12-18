@@ -42,8 +42,26 @@ Write-Host "Building and starting the personal application..."
 & docker @Compose up -d --build api worker render-worker automation-worker web mailpit
 if ($LASTEXITCODE -ne 0) { throw "Application services failed to start." }
 
+function Wait-LocalService([string]$Service, [string[]]$Command, [string]$Label) {
+    for ($Attempt = 1; $Attempt -le 18; $Attempt++) {
+        & docker @Compose exec -T $Service @Command *> $null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "$Label is ready."
+            return
+        }
+        Start-Sleep -Seconds 5
+    }
+    throw "$Label did not become ready within 90 seconds. Inspect container logs with: docker compose --env-file .env.personal -f docker-compose.yml -f docker-compose.personal.yml logs $Service"
+}
+
+Write-Host "Waiting for application health checks..."
+Wait-LocalService "api" @("python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)") "API"
+Wait-LocalService "web" @("wget", "-qO-", "http://127.0.0.1:8080/") "Dashboard"
+
 Write-Host ""
-Write-Host "Personal stack startup command completed."
+Write-Host "Personal stack startup and health checks completed."
+& docker @Compose ps
+if ($LASTEXITCODE -ne 0) { throw "Could not read service status." }
 Write-Host "Dashboard: http://localhost:8080"
 Write-Host "API health: http://localhost:8000/health/ready"
 Write-Host "Account verification inbox: http://localhost:8025 (local Mailpit)."
