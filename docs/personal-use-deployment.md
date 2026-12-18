@@ -32,7 +32,7 @@ A domain, public VPS, and S3-compatible storage are not prerequisites for a loca
    docker compose --env-file .env.personal -f docker-compose.yml -f docker-compose.personal.yml config --quiet
    docker compose --env-file .env.personal -f docker-compose.yml -f docker-compose.personal.yml up -d db
    docker compose --env-file .env.personal -f docker-compose.yml -f docker-compose.personal.yml --profile ops run --rm migrate
-   docker compose --env-file .env.personal -f docker-compose.yml -f docker-compose.personal.yml up -d --build api worker render-worker automation-worker web
+   docker compose --env-file .env.personal -f docker-compose.yml -f docker-compose.personal.yml up -d --build api worker render-worker automation-worker web mailpit
    ```
 
 6. Open the dashboard at `http://localhost:8080`. The API is available at `http://localhost:8000`; PostgreSQL is not published to the host. Stop the stack with the same Compose files and `down`.
