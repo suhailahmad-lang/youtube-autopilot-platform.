@@ -47,7 +47,7 @@ def test_readiness_passes_when_database_is_available(monkeypatch) -> None:
 def test_cors_configuration_allows_dashboard_put_requests(monkeypatch) -> None:
     main, _ = _client(monkeypatch)
     cors = next(item for item in main.app.user_middleware if item.cls is CORSMiddleware)
-    options = cors.options
+    options = cors.kwargs
     assert "http://localhost:8080" in options["allow_origins"]
     assert "PUT" in options["allow_methods"]
     allowed_headers = {header.lower() for header in options["allow_headers"]}
