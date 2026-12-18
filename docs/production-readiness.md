@@ -21,6 +21,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [x] Timezone-aware editorial calendar previews and persistent owner-scoped calendar events with CRUD, soft cancellation, conflict protection, audit events, and a unified owner-scoped portfolio calendar API/dashboard view with atomic multi-channel batch creation. Explicit candidate approval can link an event to a timed publish job; queued jobs stay synchronized when rescheduled or cancelled. Calendar records never bypass approval.
 - [x] On-demand, owner-scoped YouTube topic research with source-linked recent video evidence, view-velocity ranking, and engagement signals.
 - [x] CI checks for API lint/tests, web production build, Compose configuration, and database bootstrap shell syntax.
+- [x] Private personal-use Compose overlay: single-owner local deployment, localhost-only dashboard/API ports, filesystem media, and local Mailpit inbox; Windows startup helper generates local secrets, applies migrations, and waits for API/dashboard health checks.
 - [x] Login throttling uses HMACed email and client-IP buckets; registration is capped at 5 attempts per client IP per hour. Forwarded IP headers are accepted only from explicitly trusted proxy IPs/CIDRs (`TRUSTED_PROXY_IPS`).
 - [x] Password reset uses random single-use tokens stored as SHA-256 digests, a 30-minute configurable expiry, atomic consumption, prior-token invalidation, generic request responses, and per-IP throttling.
 - [x] Password reset increments a per-user access-token version, invalidating all previously issued sessions on their next authenticated request.
@@ -33,6 +34,7 @@ This checklist separates repository implementation from live infrastructure and 
 - [ ] Set unique production secrets and provider credentials outside Git.
 - [ ] Register the exact Google OAuth redirect URI and configure YouTube Data API access.
 - [x] CI applies the complete ordered migration chain to a disposable PostgreSQL 16 database and verifies the migration ledger.
+- [ ] Run the personal-use startup helper on the owner's computer, complete account verification through local Mailpit, and verify all containers remain healthy; repository CI validates configuration and script syntax but is not a substitute for this machine-level run.
 - [ ] Apply database migrations 0001–0027 to the real production PostgreSQL database as its administrator.
 - [ ] Verify database roles, RLS policies, grants, and claim/recovery functions against PostgreSQL; CI API tests do not replace this verification.
 - [ ] Verify the API, publishing worker, render worker, and automation worker start and remain healthy against the deployed database and persistent media volume.
